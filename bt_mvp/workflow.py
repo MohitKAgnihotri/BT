@@ -7,7 +7,7 @@ from typing import Any
 from jsonschema import Draft202012Validator, FormatChecker
 
 from bt_mvp.confluence import ConfluencePage
-from bt_mvp.copilot import CopilotAcpClient, CopilotReply
+from bt_mvp.copilot import CopilotAcpClient, CopilotError, CopilotReply
 
 
 _STAGE_SLOTS = {
@@ -243,6 +243,20 @@ async def _run_role(
 
 async def run_review(page: ConfluencePage, copilot: CopilotAcpClient) -> ReviewResult:
     stages = _load_stages()
+    overall_timeout = sum(stage.timeout_seconds for stage in stages.values())
+    try:
+        return await asyncio.wait_for(
+            _run_review_stages(page, copilot, stages), timeout=overall_timeout
+        )
+    except (asyncio.TimeoutError, asyncio.CancelledError) as exc:
+        raise CopilotError(
+            f"Review exceeded its overall time limit of {overall_timeout} seconds"
+        ) from exc
+
+
+async def _run_review_stages(
+    page: ConfluencePage, copilot: CopilotAcpClient, stages: dict[str, _Stage]
+) -> ReviewResult:
     planner = stages["plan"]
     planner_role = planner.roles[0]
     planner_result = await _run_role(

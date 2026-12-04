@@ -118,6 +118,17 @@ class CopilotAcpClientTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(CopilotError, "timed out"):
             await self.run_role(timeout_seconds=0.1)
 
+    async def test_timeout_cancels_the_agent_turn(self):
+        self.set_mode("slow")
+
+        with self.assertRaisesRegex(CopilotError, "timed out"):
+            await self.run_role(timeout_seconds=0.1)
+
+        self.assertTrue(
+            any(event["event"] == "cancel" for event in self.read_events()),
+            self.read_events(),
+        )
+
     async def test_initialization_timeout_is_reported(self):
         self.set_mode("initialize_slow")
 

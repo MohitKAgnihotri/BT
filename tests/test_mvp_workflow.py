@@ -234,5 +234,31 @@ class ReviewWorkflowTests(unittest.IsolatedAsyncioTestCase):
                 await run_review(make_page(), copilot)
 
 
+    async def test_overall_time_limit_is_enforced(self):
+        from unittest.mock import patch
+        import bt_mvp.workflow as workflow_module
+        from bt_mvp.copilot import CopilotError
+
+        real_load = workflow_module._load_stages
+
+        def tiny_stages():
+            stages = real_load()
+            return {
+                stage_id: workflow_module._Stage(stage_id, 1, stage.roles)
+                for stage_id, stage in stages.items()
+            }
+
+        class SlowCopilot(FakeCopilot):
+            async def run_role(self, role_id, prompt, *, timeout_seconds):
+                await asyncio.sleep(30)
+                return CopilotReply(text="late", stop_reason="end_turn")
+
+        copilot = SlowCopilot()
+        with patch.object(workflow_module, "_load_stages", side_effect=tiny_stages):
+            with self.assertRaises(CopilotError) as raised:
+                await run_review(make_page(), copilot)
+        self.assertIn("overall time limit", str(raised.exception))
+
+
 if __name__ == "__main__":
     unittest.main()
