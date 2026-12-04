@@ -503,6 +503,15 @@
         "version": {
           "type": "integer",
           "minimum": 1
+        },
+        "activated_by": {
+          "$ref": "#/$defs/Actor"
+        },
+        "revoked_by": {
+          "$ref": "#/$defs/Actor"
+        },
+        "revocation_grant_ref": {
+          "$ref": "#/$defs/Reference"
         }
       },
       "required": [
@@ -533,7 +542,29 @@
           },
           "then": {
             "required": [
-              "authority_grant_ref"
+              "authority_grant_ref",
+              "activated_by"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "enum": [
+                  "revoked",
+                  "superseded"
+                ]
+              }
+            },
+            "required": [
+              "status"
+            ]
+          },
+          "then": {
+            "required": [
+              "revocation_grant_ref",
+              "revoked_by"
             ]
           }
         },
@@ -704,6 +735,12 @@
         },
         "resolution_ref": {
           "$ref": "#/$defs/Reference"
+        },
+        "disposition_actor": {
+          "$ref": "#/$defs/Actor"
+        },
+        "disposition_grant_ref": {
+          "$ref": "#/$defs/Reference"
         }
       },
       "required": [
@@ -737,6 +774,30 @@
           "then": {
             "required": [
               "resolution_ref"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "disposition": {
+                "enum": [
+                  "accepted",
+                  "rejected",
+                  "deferred",
+                  "superseded",
+                  "needs_clarification"
+                ]
+              }
+            },
+            "required": [
+              "disposition"
+            ]
+          },
+          "then": {
+            "required": [
+              "disposition_actor",
+              "disposition_grant_ref"
             ]
           }
         }
