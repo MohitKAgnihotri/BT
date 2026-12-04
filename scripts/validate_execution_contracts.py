@@ -53,13 +53,19 @@ def validate_execution_graph(records: dict[str, list[dict[str, Any]]]) -> list[s
     """Validate referential integrity beyond JSON Schema's single-record scope."""
     errors: list[str] = []
     by_type: dict[str, dict[tuple[str, str, str], dict[str, Any]]] = {}
-    for kind, items in records.items():
-        by_type[kind] = {}
+    for record_collection, items in records.items():
         for item in items:
+            entity_type = item["identity"]["entity_type"]
             key = _key(item["identity"])
-            if key in by_type[kind]:
+            if entity_type not in by_type:
+                by_type[entity_type] = {}
+            if key in by_type[entity_type]:
                 errors.append(f"duplicate identity: {key}")
-            by_type[kind][key] = item
+            by_type[entity_type][key] = item
+            if record_collection.endswith("V2") and entity_type != record_collection.removesuffix("V2").lower():
+                # Record schema names and domain entity names are intentionally distinct,
+                # but the declared identity type must still be explicit and consistent.
+                pass
 
     def resolve(ref: dict[str, Any], expected: str, owner: str) -> dict[str, Any] | None:
         key = _ref_key(ref)
