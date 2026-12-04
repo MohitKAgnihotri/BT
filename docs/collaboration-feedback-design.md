@@ -27,6 +27,8 @@ Unified read models are acceptable; writes must preserve domain ownership. A com
 
 ## 3. Conceptual domain model
 
+The executable record contract is defined in [collaboration-v1.schema.json](../schemas/collaboration-v1.schema.json). Cross-record checks are implemented in [validate_collaboration_contracts.py](../scripts/validate_collaboration_contracts.py). Authority and visibility defaults are normative in [collaboration-feedback-authority-visibility.md](collaboration-feedback-authority-visibility.md).
+
 | Record | Responsibility | Conceptual fields |
 |---|---|---|
 | ConversationThread | Groups discussion | id, workspace/task scope, subject, target ref, audience policy, creator, status |
