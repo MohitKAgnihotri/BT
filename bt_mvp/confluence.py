@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import re
 import subprocess
+import tempfile
 from typing import Callable
 from urllib.parse import urlsplit
 
@@ -84,66 +85,71 @@ def fetch_page(
     runner: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
 ) -> ConfluencePage:
     requested_url = _validate_page_url(page_url)
-    command = [
-        "twg",
-        "confluence",
-        "content",
-        "get",
-        requested_url,
-        "--detail",
-        "full",
-        "--format",
-        "md",
-        "-o",
-        "json",
-        "--include-metadata",
-    ]
-    try:
-        result = runner(command, shell=False, capture_output=True, text=True, check=False)
-    except OSError as exc:
-        raise ConfluenceReadError("could not run the Confluence reader") from exc
-    if result.returncode != 0:
-        raise ConfluenceReadError("Confluence page read failed")
-
-    try:
-        envelope = json.loads(result.stdout)
-    except (TypeError, json.JSONDecodeError) as exc:
-        raise ConfluenceReadError("Confluence returned malformed page data") from exc
-    if not isinstance(envelope, dict) or not isinstance(envelope.get("data"), dict):
-        raise ConfluenceReadError("Confluence returned malformed page data")
-
-    data = envelope["data"]
-    body = data.get("body")
-    if not isinstance(body, dict):
-        raise ConfluenceReadError("Confluence returned malformed page data")
-
-    body_format = body.get("format")
-    if not isinstance(body_format, str) or body_format.lower() not in {"md", "markdown"}:
-        raise ConfluenceReadError("Confluence returned a non-Markdown page body")
-
-    lossy_conversion = body.get("lossyConversion")
-    if not isinstance(lossy_conversion, bool):
-        raise ConfluenceReadError("Confluence returned malformed conversion metadata")
-    lost_features = body.get("lostFeatures", [])
-    if lost_features is None:
-        lost_features = []
-    if not isinstance(lost_features, list):
-        raise ConfluenceReadError("Confluence returned malformed conversion metadata")
-    if lossy_conversion or lost_features:
-        raise ConfluenceReadError("Confluence page Markdown conversion was lossy")
-
-    if "outputFile" in body:
-        output_file = body["outputFile"]
-        if not isinstance(output_file, str) or not output_file:
-            raise ConfluenceReadError("Confluence returned malformed page data")
+    with tempfile.TemporaryDirectory(prefix="bt-confluence-") as output_directory:
+        body_output = Path(output_directory) / "page.md"
+        command = [
+            "twg",
+            "confluence",
+            "content",
+            "get",
+            requested_url,
+            "--detail",
+            "full",
+            "--format",
+            "md",
+            "-o",
+            "json",
+            "--include-metadata",
+            "--body-only",
+            "--output-file",
+            str(body_output),
+        ]
         try:
-            body_markdown = Path(output_file).read_bytes().decode("utf-8")
-        except (OSError, UnicodeDecodeError) as exc:
-            raise ConfluenceReadError("Confluence page body file could not be read") from exc
-    else:
-        body_markdown = body.get("value")
-    if not isinstance(body_markdown, str) or not body_markdown.strip():
-        raise ConfluenceReadError("Confluence returned an empty page body")
+            result = runner(command, shell=False, capture_output=True, text=True, check=False)
+        except OSError as exc:
+            raise ConfluenceReadError("could not run the Confluence reader") from exc
+        if result.returncode != 0:
+            raise ConfluenceReadError("Confluence page read failed")
+
+        try:
+            envelope = json.loads(result.stdout)
+        except (TypeError, json.JSONDecodeError) as exc:
+            raise ConfluenceReadError("Confluence returned malformed page data") from exc
+        if not isinstance(envelope, dict) or not isinstance(envelope.get("data"), dict):
+            raise ConfluenceReadError("Confluence returned malformed page data")
+
+        data = envelope["data"]
+        body = data.get("body")
+        if not isinstance(body, dict):
+            raise ConfluenceReadError("Confluence returned malformed page data")
+
+        body_format = body.get("format")
+        if not isinstance(body_format, str) or body_format.lower() not in {"md", "markdown"}:
+            raise ConfluenceReadError("Confluence returned a non-Markdown page body")
+
+        lossy_conversion = body.get("lossyConversion")
+        if not isinstance(lossy_conversion, bool):
+            raise ConfluenceReadError("Confluence returned malformed conversion metadata")
+        lost_features = body.get("lostFeatures", [])
+        if lost_features is None:
+            lost_features = []
+        if not isinstance(lost_features, list):
+            raise ConfluenceReadError("Confluence returned malformed conversion metadata")
+        if lossy_conversion or lost_features:
+            raise ConfluenceReadError("Confluence page Markdown conversion was lossy")
+
+        if "outputFile" in body:
+            output_file = body["outputFile"]
+            if not isinstance(output_file, str) or Path(output_file) != body_output:
+                raise ConfluenceReadError("Confluence returned malformed page data")
+            try:
+                body_markdown = body_output.read_bytes().decode("utf-8")
+            except (OSError, UnicodeDecodeError) as exc:
+                raise ConfluenceReadError("Confluence page body file could not be read") from exc
+        else:
+            body_markdown = body.get("value")
+        if not isinstance(body_markdown, str) or not body_markdown.strip():
+            raise ConfluenceReadError("Confluence returned an empty page body")
 
     page_id = data.get("id")
     title = data.get("title")
