@@ -94,7 +94,7 @@ def validate_execution_graph(records: dict[str, list[dict[str, Any]]]) -> list[s
                 errors.append(f"{owner}: {relationship} crosses workspace")
 
     attempt_ordinals: set[tuple[tuple[str, str, str], int]] = set()
-    for attempt in records.get("AttemptV1", []):
+    for attempt in records.get("AttemptV2", []):
         owner = f"attempt {_key(attempt['identity'])}"
         invocation = resolve(attempt["invocation_ref"], "invocation", owner)
         key = (_ref_key(attempt["invocation_ref"]), attempt["ordinal"])
@@ -120,7 +120,7 @@ def validate_execution_graph(records: dict[str, list[dict[str, Any]]]) -> list[s
             if run and run["identity"]["workspace_id"] != event["identity"]["workspace_id"]:
                 errors.append(f"{owner}: event and workflow run cross workspace")
 
-    for handoff in records.get("HandoffV1", []):
+    for handoff in records.get("HandoffV2", []):
         owner = f"handoff {_key(handoff['identity'])}"
         resolve(handoff["workflow_run_ref"], "workflow_run", owner)
         if handoff["status"] in {"delivered", "acknowledged"} and not handoff.get("delivery_receipt_ref"):
