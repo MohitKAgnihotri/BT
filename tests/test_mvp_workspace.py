@@ -235,7 +235,7 @@ class StaleEditTests(unittest.IsolatedAsyncioTestCase):
         workspace.start()
         await workspace.wait_idle()
         proposal = next(m for m in workspace.messages if m.edit)
-        workspace.edit_spec(SPEC + "\nhuman addition\n")
+        workspace.edit_spec(SPEC.replace("Build it.", "Build it. human addition"))
         with self.assertRaises(ValueError):
             workspace.resolve_edit(proposal.id, "applied")
         self.assertEqual("pending", proposal.edit_status)

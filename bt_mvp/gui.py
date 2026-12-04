@@ -69,11 +69,16 @@ class DemoAgent:
                 spec = None
         if role_id == "implementation-specialist" and isinstance(spec, str):
             try:
-                edit = spec.rstrip() + "\n\n## Acceptance criteria\n\n- Availability target stated\n- Threat model present\n"
-                messages.append({"kind": "proposal", "section": None, "replies_to": None,
+                section_marker = "Spec sections (JSON): "
+                sections, _ = json.JSONDecoder().raw_decode(prompt.split(section_marker, 1)[1])
+                section = next(s for s in sections if s["heading"] == "Goals")
+                edit = section["markdown"].rstrip() + "\n\nAcceptance criteria: availability and threat model stated.\n\n"
+                messages.append({"kind": "proposal", "section": section["id"], "replies_to": None,
                                  "body": "Proposal: add an explicit acceptance-criteria section.",
-                                 "edit": edit})
-            except (ValueError, TypeError):
+                                 "suggestion": {"section_id": section["id"],
+                                                "base_digest": section["digest"],
+                                                "replacement": edit}})
+            except (ValueError, TypeError, KeyError, StopIteration, IndexError):
                 pass
         text = json.dumps({"messages": messages})
         if on_text is not None:
