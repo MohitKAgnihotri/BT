@@ -45,6 +45,7 @@ Engineering decisions often require several kinds of expertise, evidence from di
 - [Squad model](docs/squad-model.md)
 - [Role model](docs/role-model.md)
 - [Workflow definition model](docs/workflow-definition.md)
+- [Configuration semantic validation](docs/configuration-validation.md)
 - [Milestone 3 plan](docs/milestone-3-plan.md)
 - [Work-item index](docs/work-items.md)
 
@@ -90,6 +91,7 @@ Design status vocabulary: **Proposed**, **Accepted**, **Superseded** and **Rejec
 │   ├── squad-model.md
 │   ├── role-model.md
 │   ├── workflow-definition.md
+│   ├── configuration-validation.md
 │   ├── milestone-3-plan.md
 │   ├── work-items.md
 │   └── decisions/
