@@ -57,7 +57,8 @@
         "owner",
         "status",
         "created_at",
-        "constraints"
+        "constraints",
+        "decision_owner"
       ],
       "properties": {
         "id": {
@@ -91,6 +92,7 @@
             "draft",
             "ready",
             "running",
+            "paused",
             "awaiting_review",
             "completed",
             "cancelled",
