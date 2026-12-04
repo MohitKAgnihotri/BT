@@ -1,6 +1,8 @@
 # Milestone 3 — Squad, role and workflow model
 
-> Status: Proposed · Owner: BT maintainers · Baseline: 0.1
+> Status: Proposed · Owner: BT maintainers · Baseline: 0.1 · Tracking: [GitHub issue #3](https://github.com/MohitKAgnihotri/BT/issues/3)
+
+Work items: [docs/work-items.md](work-items.md)
 
 ## Objective
 
