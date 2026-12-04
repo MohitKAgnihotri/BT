@@ -48,9 +48,9 @@ This is a cross-cutting capability coordinated with M4-04 typed messaging, M4-05
 
 | Work item | GitHub issue | Outcome |
 |---|---|---|
-| CFM-01 Domain and requirements baseline | Proposed | Accepted vocabulary, ownership boundaries, requirements and scenarios |
-| CFM-02 Collaboration records and schemas | Proposed | Versioned records, lifecycle semantics and semantic validation |
-| CFM-03 Visibility and review isolation | Proposed | Audience policy and negative leakage tests across all read paths |
+| CFM-01 Domain and requirements baseline | Accepted in PR #25 | Accepted vocabulary, ownership boundaries, requirements and scenarios |
+| CFM-02 Collaboration records and schemas | Accepted in PR #25 | Versioned records, lifecycle semantics and semantic validation |
+| CFM-03 Visibility and review isolation | Reference harness and negative tests in PR #26; production integration remains required | Audience policy and negative leakage tests across all read paths |
 | CFM-04 Agent interaction and orchestration | Proposed | Provider-neutral operations, constraint context and feedback gates |
 | CFM-05 Reference workflow and validation | Proposed | Human → implementer → reviewer → human trace and tests |
 | CFM-06 Human reference UI | Proposed | Timeline, constraints, feedback inbox, target inspector and decision rail |
@@ -76,3 +76,4 @@ Issue numbers will be assigned when these work items are accepted and created in
 ## Working agreement
 
 Keep design proposals separate from accepted decisions. Every implementation item must reference the contract or ADR it implements. Prefer small reviewable pull requests with executable validation over large speculative frameworks.
+

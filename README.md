@@ -75,6 +75,10 @@ Engineering decisions often require several kinds of expertise, evidence from di
 - [Collaboration semantic validator](scripts/validate_collaboration_contracts.py)
 - [Adversarial contract review](docs/collaboration-contract-review.md)
 
+- [CFM-03 visibility and authorization integration tests](docs/cfm-03-visibility-authorization-tests.md)
+- [Reference security-boundary adapters](scripts/security_boundary.py)
+- [Security-boundary integration tests](tests/test_security_boundary_integration.py)
+
 ### Schemas and examples
 - [Core contracts](schemas/core-v1.schema.json)
 - [Role definition](schemas/role-v1.schema.json)
