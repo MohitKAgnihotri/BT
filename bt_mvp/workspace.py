@@ -177,6 +177,9 @@ def parse_agent_messages(text: str) -> list[dict[str, Any]]:
                 "replies_to": replies_to,
                 "edit": edit if edit and len(edit) <= _MAX_BODY_CHARACTERS * 12 else None,
                 "suggestion": item.get("suggestion") if isinstance(item.get("suggestion"), dict) else None,
+                "addressed_to": item.get("addressed_to", []),
+                "resolve_thread": item.get("resolve_thread"),
+                "discussion_revision": item.get("discussion_revision"),
             })
         if messages:
             return messages
@@ -208,6 +211,7 @@ class Workspace:
         self.threads: dict[str, Thread] = {}
         self.messages: list[Message] = []
         self.events: list[dict[str, Any]] = []
+        self._event_seq = 0
         self.decision: Decision | None = None
         self.turn_timeout_seconds = turn_timeout_seconds
         self._subscribers: list[asyncio.Queue] = []
@@ -236,7 +240,7 @@ class Workspace:
             outdated = anchor is None or anchor_state(anchor, self.document) == "outdated"
             messages = self.thread_messages(thread.id)
             needs_you = any((m.kind == "question" and HUMAN in m.addressed_to and not m.answered)
-                            or (m.edit_status == "pending" and m.suggestion is not None)
+                            or (not outdated and m.edit_status == "pending" and m.suggestion is not None)
                             for m in messages)
             threads.append({**asdict(thread), "outdated": outdated,
                             "needs_you": needs_you, "order": orders.get(
@@ -268,7 +272,7 @@ class Workspace:
         }
 
     def subscribe(self) -> asyncio.Queue:
-        queue: asyncio.Queue = asyncio.Queue()
+        queue: asyncio.Queue = asyncio.Queue(maxsize=256)
         self._subscribers.append(queue)
         return queue
 
@@ -283,10 +287,18 @@ class Workspace:
         if self._pending_events is not None:
             self._pending_events.append((event_type, payload))
             return
-        event = {"seq": len(self.events) + 1, "type": event_type, "at": _now(), **payload}
+        self._event_seq += 1
+        event = {"seq": self._event_seq, "type": event_type, "at": _now(), **payload}
         self.events.append(event)
+        if len(self.events) > 2048:
+            del self.events[:-2048]
         for queue in list(self._subscribers):
-            queue.put_nowait(event)
+            if queue.full():
+                while not queue.empty():
+                    queue.get_nowait()
+                queue.put_nowait({"type": "snapshot", "state": self.snapshot()})
+            else:
+                queue.put_nowait(event)
 
     store_path: str | None = None
 
@@ -295,7 +307,7 @@ class Workspace:
         markdown_by_version = {v.version: v.markdown for v in self.specs}
         for entry in data["spec_versions"]:
             entry["markdown"] = markdown_by_version.get(entry["version"], "")
-        data["event_count"] = len(self.events) + 1
+        data["event_count"] = self._event_seq + len(self._pending_events or [])
         save_workspace(data, self.store_path)
 
     @classmethod
@@ -361,7 +373,8 @@ class Workspace:
             workspace.decision = Decision(d["outcome"], d["rationale"], d["decided_by"],
                                           d["spec_version"], d["created_at"])
         workspace.events = [{"seq": i + 1, "type": "restored", "at": workspace.created_at}
-                            for i in range(data.get("event_count", 0))]
+                            for i in range(min(data.get("event_count", 0), 2048))]
+        workspace._event_seq = data.get("event_count", 0)
         return workspace
 
     def _set_status(self, participant_id: str, status: str, activity: str = "") -> None:
@@ -413,6 +426,12 @@ class Workspace:
         if edit and kind == "proposal":
             message.edit = edit
             message.edit_status = "pending"
+        if kind == "question" and "@human" in body:
+            message.addressed_to = [HUMAN]
+        if author in self.participants and self.participants[author].kind == "human" and replies_to:
+            parent = next((m for m in self.messages if m.id == replies_to), None)
+            if parent is not None and parent.kind == "question" and parent.thread_id == thread.id:
+                parent.answered = True
         self.messages.append(message)
         self._emit("message_posted", message=asdict(message))
         return message
@@ -559,6 +578,51 @@ class Workspace:
         self._emit("suggestion_created", message_id=message.id)
         return message
 
+    @mutation
+    def set_thread_status(self, thread_id: str, status: str, participant_id: str,
+                          reason: str = "") -> Thread:
+        self._human(participant_id)
+        if thread_id not in self.threads or status not in {"open", "resolved"}:
+            raise ValueError("unknown thread or status")
+        thread = self.threads[thread_id]
+        thread.status, thread.resolved_by = status, participant_id
+        thread.resolution_reason = reason[:4000]
+        thread.resolution_votes.clear()
+        self._emit("thread_status_changed", thread=asdict(thread))
+        return thread
+
+    @mutation
+    def answer_question(self, message_id: str, participant_id: str) -> Message:
+        self._human(participant_id)
+        message = next((m for m in self.messages if m.id == message_id), None)
+        if message is None or message.kind != "question":
+            raise ValueError("unknown question")
+        message.answered = True
+        self._emit("question_answered", message_id=message.id)
+        return message
+
+    @mutation
+    def vote_resolution(self, thread_id: str, agent_id: str,
+                         discussion_revision: int) -> Thread:
+        thread = self.threads.get(thread_id)
+        if thread is None or agent_id not in self.roles:
+            raise ValueError("unknown thread or agent")
+        if thread.discussion_revision != discussion_revision:
+            raise WorkspaceConflict("thread has new discussion")
+        authors = {m.author for m in self.thread_messages(thread_id) if m.author in self.roles}
+        if agent_id not in authors:
+            raise ValueError("only participating agents may vote")
+        thread.resolution_votes[agent_id] = discussion_revision
+        unanswered = any(m.kind == "question" and HUMAN in m.addressed_to and not m.answered
+                         for m in self.thread_messages(thread_id))
+        current = thread.anchor and anchor_state(Anchor(**thread.anchor), self.document) == "current"
+        if current and not unanswered and authors <= thread.resolution_votes.keys():
+            thread.status = "resolved"
+            thread.resolved_by = "reviewer-consensus"
+            thread.resolution_reason = "All participating reviewers agreed"
+        self._emit("thread_status_changed", thread=asdict(thread))
+        return thread
+
     # ------------------------------------------------------------ agent turns
 
     def start(self) -> None:
@@ -580,7 +644,10 @@ class Workspace:
             self._schedule("synthesizer", "synthesize")
 
     def _schedule(self, agent_id: str, mode: str, trigger: Message | None = None) -> None:
-        task = asyncio.get_running_loop().create_task(self._agent_turn(agent_id, mode, trigger))
+        if len(self._tasks) >= 64 or sum(t.get_name() == agent_id for t in self._tasks) >= 8:
+            raise ValueError("agent queue is full; wait for current turns")
+        task = asyncio.get_running_loop().create_task(self._agent_turn(agent_id, mode, trigger),
+                                                      name=agent_id)
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
 
@@ -603,24 +670,34 @@ class Workspace:
                 turn_spec_version = self.spec.version
                 prompt = self._agent_prompt(role, mode, trigger)
                 self._emit("agent_turn_started", participant=agent_id, turn=turn_id, mode=mode,
+                           thread_id=trigger.thread_id if trigger else None,
                            spec_version=self.spec.version,
                            prompt_digest=hashlib.sha256(prompt.encode("utf-8")).hexdigest())
 
                 def on_text(chunk: str) -> None:
-                    self._emit("agent_delta", participant=agent_id, turn=turn_id, text=chunk)
+                    self._emit("agent_delta", participant=agent_id, turn=turn_id,
+                               thread_id=trigger.thread_id if trigger else None, text=chunk)
 
                 try:
                     reply = await self._run_role(role, prompt, on_text)
                 except asyncio.CancelledError:
+                    self._emit("agent_turn_cancelled", participant=agent_id, turn=turn_id)
                     self._set_status(agent_id, "idle")
                     raise
                 except Exception as exc:
                     self._emit("agent_turn_failed", participant=agent_id, turn=turn_id,
-                               error=str(exc) or type(exc).__name__)
-                    self._set_status(agent_id, "error", str(exc) or type(exc).__name__)
+                               error=f"Agent turn failed ({type(exc).__name__})")
+                    self._set_status(agent_id, "error", "Turn failed; retry explicitly")
                     return
                 default_thread = trigger.thread_id if trigger is not None else None
                 for item in parse_agent_messages(reply):
+                    if item.get("resolve_thread"):
+                        try:
+                            self.vote_resolution(item["resolve_thread"], agent_id,
+                                                 item.get("discussion_revision"))
+                        except ValueError:
+                            pass
+                        continue
                     if item.get("suggestion") and turn_spec_version == self.spec.version:
                         suggestion = item["suggestion"]
                         try:
@@ -634,10 +711,12 @@ class Workspace:
                     thread_id = default_thread if item["replies_to"] is None else None
                     if thread_id is None and item["replies_to"] is None and mode == "respond":
                         thread_id = default_thread
-                    self._add_message(agent_id, item["kind"], item["body"],
+                    message = self._add_message(agent_id, item["kind"], item["body"],
                                       section=item["section"], replies_to=item["replies_to"],
                                       thread_id=thread_id, edit=item.get("edit"),
                                       spec_version=turn_spec_version)
+                    if item.get("addressed_to") == [HUMAN] and message.kind == "question":
+                        self._address_question(message.id)
                 self._emit("agent_turn_completed", participant=agent_id, turn=turn_id)
                 self._set_status(agent_id, "idle")
 
@@ -648,6 +727,12 @@ class Workspace:
             kwargs["on_text"] = on_text
         reply = await self.copilot.run_role(role.role_id, prompt, **kwargs)
         return reply.text
+
+    @mutation
+    def _address_question(self, message_id: str) -> None:
+        message = next(m for m in self.messages if m.id == message_id)
+        message.addressed_to = [HUMAN]
+        self._emit("question_addressed", message_id=message.id)
 
     def _agent_prompt(self, role: _Role, mode: str, trigger: Message | None) -> str:
         responsibilities = "\n".join(f"- {item}" for item in role.responsibilities)
@@ -667,6 +752,8 @@ class Workspace:
             capped = visible[-_MAX_THREAD_CONTEXT:]
         history = [
             {"id": m.id, "author": m.author, "kind": m.kind, "section": m.section,
+             "anchor": self.threads[m.thread_id].anchor, "thread_id": m.thread_id,
+             "discussion_revision": self.threads[m.thread_id].discussion_revision,
              "replies_to": m.replies_to, "spec_version": m.spec_version, "body": m.body}
             for m in capped
         ]
@@ -697,6 +784,10 @@ class Workspace:
             "\"replacement\": complete replacement Markdown for that section only}. "
             "Never replace the whole spec or add another heading. At most one proposal per turn. "
             "The human decides whether to apply it; you never edit the spec yourself. "
+            "For questions to the human include addressed_to: [\"human\"]. To explicitly "
+            "agree a thread is resolved, return a message with resolve_thread: its id and "
+            "discussion_revision: the exact revision shown; do not combine this vote with "
+            "new discussion. A human question must be answered before consensus resolution. "
             f"Post at most {_MAX_AGENT_MESSAGES_PER_TURN} messages. Use @agent-id to ask another "
             "participant directly. Quote short spec excerpts as unverified evidence. Never make "
             "the human's decision.\n"

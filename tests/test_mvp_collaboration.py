@@ -72,3 +72,83 @@ class CollaborationStateTests(unittest.IsolatedAsyncioTestCase):
                 ws.post_human_message("This must not appear")
             self.assertEqual(before, ws.snapshot())
             self.assertTrue(queue.empty())
+
+    async def test_resolve_reopen_and_needs_you_for_human_question(self):
+        ws = self.workspace()
+        msg = ws._add_message("risk-reviewer", "question", "@human Who operates this?")
+        self.assertTrue(ws.snapshot()["threads"][0]["needs_you"])
+        ws.answer_question(msg.id, "human")
+        self.assertFalse(ws.snapshot()["threads"][0]["needs_you"])
+        ws.set_thread_status(msg.thread_id, "resolved", "human")
+        self.assertEqual("resolved", ws.threads[msg.thread_id].status)
+        ws.post_human_message("New issue", thread_id=msg.thread_id)
+        self.assertEqual("open", ws.threads[msg.thread_id].status)
+
+    async def test_agent_resolution_requires_current_unanimous_votes_and_answer(self):
+        ws = self.workspace()
+        question = ws._add_message("risk-reviewer", "question", "@human Ownership?")
+        ws._add_message("architecture-specialist", "agreement", "Agreed",
+                        thread_id=question.thread_id)
+        thread = ws.threads[question.thread_id]
+        revision = thread.discussion_revision
+        ws.vote_resolution(thread.id, "risk-reviewer", revision)
+        ws.vote_resolution(thread.id, "architecture-specialist", revision)
+        self.assertEqual("open", thread.status)
+        ws.answer_question(question.id, "human")
+        ws.vote_resolution(thread.id, "risk-reviewer", revision)
+        self.assertEqual("resolved", thread.status)
+        ws._add_message("architecture-specialist", "comment", "Another point", thread_id=thread.id)
+        self.assertEqual({}, thread.resolution_votes)
+        with self.assertRaises(ValueError):
+            ws.vote_resolution(thread.id, "risk-reviewer", revision)
+
+    async def test_quote_in_agent_prompt_and_targeted_turn_events(self):
+        ws = self.workspace()
+        section = ws.document.sections[0]
+        start = section.text.index("Build")
+        msg = ws.post_human_message("@risk-reviewer Explain", anchor={
+            "section_id": section.id, "quote": "Build", "start": start, "end": start + 5})
+        prompt = ws._agent_prompt(ws.roles["risk-reviewer"], "respond", msg)
+        self.assertIn('"quote": "Build"', prompt)
+        await ws.wait_idle()
+        starts = [e for e in ws.events if e["type"] == "agent_turn_started"]
+        self.assertEqual(msg.thread_id, starts[0]["thread_id"])
+
+    async def test_bounded_subscriber_falls_back_to_snapshot(self):
+        ws = self.workspace()
+        queue = ws.subscribe()
+        for i in range(300):
+            ws._emit("agent_delta", text=str(i))
+        self.assertLessEqual(queue.qsize(), 256)
+        self.assertIn("snapshot", {queue.get_nowait()["type"] for _ in range(queue.qsize())})
+
+    async def test_queue_limit_rolls_back_rejected_human_action(self):
+        ws = self.workspace()
+        for i in range(8):
+            ws.post_human_message(f"@risk-reviewer Question {i}")
+        count = len(ws.messages)
+        with self.assertRaises(ValueError):
+            ws.post_human_message("@risk-reviewer Too much")
+        self.assertEqual(count, len(ws.messages))
+        await ws.wait_idle()
+
+    async def test_legacy_threads_are_detached_and_whole_spec_edits_not_applied(self):
+        import json
+        ws = self.workspace()
+        msg = ws._add_message("implementation-specialist", "proposal", "Old proposal",
+                              edit=SPEC + "\nold edit\n")
+        data = ws.snapshot()
+        data.pop("format_version")
+        data.pop("document")
+        data["spec_versions"][0]["markdown"] = SPEC
+        for thread in data["threads"]:
+            thread.pop("anchor")
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "old.json"
+            path.write_text(json.dumps(data), encoding="utf-8")
+            restored = Workspace.restore(DemoAgent(), str(path))
+            self.addAsyncCleanup(restored.close)
+            self.assertTrue(restored.snapshot()["threads"][0]["outdated"])
+            with self.assertRaises(ValueError):
+                restored.resolve_edit(msg.id, "applied")
+            self.assertEqual(SPEC, restored.spec.markdown)
