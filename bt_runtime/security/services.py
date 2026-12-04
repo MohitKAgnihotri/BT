@@ -111,6 +111,7 @@ class ToolGatewayService:
 
     def execute(self, credential: Any, request: Mapping[str, Any], arguments: Any) -> dict[str, Any]:
         principal_ref = "unresolved"
+        tool_execution = "not_started"
         try:
             errors = list(self.validator.iter_errors(dict(request)))
             if errors:
@@ -138,9 +139,13 @@ class ToolGatewayService:
             if (binding.workspace_id != resource.workspace_id
                     or binding.scope_ref != resource.scope_ref):
                 return self._deny(request, principal_ref, "invocation_scope_mismatch", "unresolved")
+            if request["scope"] != binding.scope_ref:
+                return self._deny(request, principal_ref, "request_scope_mismatch", "unresolved")
             decision = self.policy.authorize_action(principal, resource, definition.capability, self.clock.now())
             if not decision.allowed:
                 return self._deny(request, principal_ref, decision.reason, decision.policy_version)
+            if request["policy_version"] != decision.policy_version:
+                return self._deny(request, principal_ref, "policy_version_mismatch", decision.policy_version)
             if definition.side_effect:
                 if not self.side_effects_enabled:
                     return self._deny(request, principal_ref, "side_effects_disabled", decision.policy_version)
@@ -153,38 +158,50 @@ class ToolGatewayService:
                 if not self.approvals.validate_and_consume(approval_ref, expected, self.clock.now()):
                     return self._deny(request, principal_ref, "approval_invalid_expired_or_replayed",
                                       decision.policy_version)
-            result = self.executor.execute(definition, arguments, request.get("idempotency_key"))
+            try:
+                result = self.executor.execute(definition, arguments, request.get("idempotency_key"))
+                tool_execution = "completed"
+            except Exception:
+                # The action may have partially run; the audit record must not
+                # describe this as a clean pre-execution denial.
+                tool_execution = "error"
+                return self._deny(request, principal_ref, "tool_execution_failed",
+                                  decision.policy_version, tool_execution)
             # Re-check both action grant and resource visibility after execution.
             action_delivery = self.policy.authorize_action(
                 principal, resource, definition.capability, self.clock.now())
             if not action_delivery.allowed:
                 return self._deny(request, principal_ref, "action_revoked_before_result_delivery",
-                                  action_delivery.policy_version)
+                                  action_delivery.policy_version, tool_execution)
             delivered = self.policy.authorize_read(principal, resource, resource.workspace_id,
                                                     "before_result_delivery")
             if not delivered.allowed:
                 return self._deny(request, principal_ref, "access_revoked_before_result_delivery",
-                                  delivered.policy_version)
+                                  delivered.policy_version, tool_execution)
             try:
                 result_size = len(json.dumps(result, sort_keys=True, separators=(",", ":"),
                                              default=str).encode("utf-8"))
             except (TypeError, ValueError):
-                return self._deny(request, principal_ref, "result_not_serializable", decision.policy_version)
+                return self._deny(request, principal_ref, "result_not_serializable",
+                                  decision.policy_version, tool_execution)
             if result_size > definition.max_result_bytes:
-                return self._deny(request, principal_ref, "result_size_limit_exceeded", decision.policy_version)
-            self._audit(request, principal_ref, "allowed", "allowed", decision.policy_version)
+                return self._deny(request, principal_ref, "result_size_limit_exceeded",
+                                  decision.policy_version, tool_execution)
+            self._audit(request, principal_ref, "allowed", "allowed", decision.policy_version, tool_execution)
             return {"decision": "allowed", "result": result}
         except Exception:
             # Fail closed without returning provider exception text or protected data.
-            return self._deny(request, principal_ref, "security_service_failure", "unresolved")
+            return self._deny(request, principal_ref, "security_service_failure", "unresolved",
+                              tool_execution)
 
     def _deny(self, request: Mapping[str, Any], principal_ref: str, reason: str,
-              policy_version: str) -> dict[str, str]:
-        self._audit(request, principal_ref, "denied", reason, policy_version)
+              policy_version: str, tool_execution: str = "not_started") -> dict[str, str]:
+        self._audit(request, principal_ref, "denied", reason, policy_version, tool_execution)
         return {"decision": "denied", "reason": reason}
 
     def _audit(self, request: Mapping[str, Any], principal_ref: str, decision: str,
-               reason: str, policy_version: str) -> None:
+               reason: str, policy_version: str, tool_execution: str = "not_started") -> None:
         self.audit.append({"event_type": "tool.authorization", "request_id": str(request.get("id", "invalid")),
                            "principal_ref": principal_ref, "decision": decision, "reason": reason,
-                           "policy_version": policy_version, "occurred_at": self.clock.now().isoformat()})
+                           "policy_version": policy_version, "tool_execution": tool_execution,
+                           "occurred_at": self.clock.now().isoformat()})
