@@ -51,7 +51,7 @@ class ExecutionContractTests(unittest.TestCase):
         self.assertTrue(validate_record("WorkflowEventV2", event))
 
     def test_assignment_rejects_cross_run_stage(self):
-        other_stage = {"identity": identity("stage_run", "stage-run-2"),
+        other_stage = {"identity": identity("stage_run", "stage-run-1"),
                        "workflow_run_ref": ref("workflow_run", "run-2")}
         records = {"task": [self.task], "workflow_run": [self.run, {"identity": identity("workflow_run", "run-2")}],
                    "stage_run": [other_stage], "AssignmentV2": [self.assignment]}
@@ -76,7 +76,7 @@ class ExecutionContractTests(unittest.TestCase):
                             for e in validate_execution_graph(records)))
 
     def test_attempt_ordinals_are_unique_per_invocation(self):
-        invocation = {"identity": identity("invocation", "i1")}
+        invocation = {"identity": identity("invocation", "i1"), "participant_binding_ref": ref("participant_binding", "b1")}
         attempt = {"identity": identity("attempt", "a1"),
                    "invocation_ref": ref("invocation", "i1"), "ordinal": 1,
                    "status": "running", "started_at": "2026-12-04T00:00:00Z",
