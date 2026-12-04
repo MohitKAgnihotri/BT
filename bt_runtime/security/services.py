@@ -53,6 +53,7 @@ class ContextService:
                 self._audit("context.read.denied", principal.principal_ref, reference,
                             before.reason, before.policy_version)
                 continue
+            policy_versions.add(before.policy_version)
             content = self.source.read(resource)
             after = self.policy.authorize_read(principal, resource, workspace_id, "before_delivery")
             if not after.allowed:
