@@ -262,6 +262,15 @@ class Workspace:
                 os.fchmod(fd, 0o600)
             except AttributeError:
                 os.chmod(tmp, 0o600)
+                if os.name == "nt":
+                    import subprocess
+                    try:
+                        subprocess.run(
+                            ["icacls", tmp, "/inheritance:r", "/grant:r",
+                             f"{os.getlogin()}:F"],
+                            check=False, capture_output=True, timeout=10)
+                    except (OSError, subprocess.SubprocessError):
+                        pass
             with os.fdopen(fd, "w", encoding="utf-8") as handle:
                 json.dump(data, handle, ensure_ascii=False)
             os.replace(tmp, self.store_path)

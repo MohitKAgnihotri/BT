@@ -286,16 +286,24 @@ def main(argv: list[str] | None = None) -> int:
     def acquire_store_lock():
         if not args.store:
             return None
+        lock_path = args.store + ".lock"
+        handle = open(lock_path, "a+b")
         try:
             import fcntl
+            lock_fn = lambda: fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except ImportError:
-            print("Warning: file locking is unavailable on this platform; the store is not "
-                  "protected against a second instance.")
-            return None
-        lock_path = args.store + ".lock"
-        handle = open(lock_path, "a")
+            try:
+                import msvcrt
+                def lock_fn():
+                    handle.seek(0)
+                    msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+            except ImportError:
+                handle.close()
+                print("Warning: file locking is unavailable on this platform; the store is not "
+                      "protected against a second instance.")
+                return None
         try:
-            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            lock_fn()
         except OSError:
             handle.close()
             print(f"Another workspace instance holds {lock_path}; refusing to share the store.")
