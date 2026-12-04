@@ -24,7 +24,7 @@
     },
     "version": {
       "type": "string",
-      "pattern": "^[0-9]+\\\\.[0-9]+(\\\\.[0-9]+)?$"
+      "pattern": "^[0-9]+\\.[0-9]+(\\.[0-9]+)?$"
     },
     "purpose": {
       "type": "string",
@@ -38,7 +38,7 @@
         "additionalProperties": false,
         "required": [
           "slot_id",
-          "role_ref",
+          "role_id",
           "role_version",
           "required",
           "min_participants",
