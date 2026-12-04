@@ -1,0 +1,66 @@
+import asyncio
+import unittest
+
+from aiohttp.test_utils import TestClient, TestServer
+
+from bt_mvp.gui import DemoAgent, create_workspace, make_app
+
+
+SPEC = "# Spec\n\n## Goals\n\nBuild it.\n"
+
+
+async def make_client(test_case):
+    workspace = create_workspace(SPEC, title="t", source={}, copilot=DemoAgent(delay=0.02))
+    client = TestClient(TestServer(make_app(workspace)))
+    await client.start_server()
+    test_case.addAsyncCleanup(client.close)
+    test_case.addAsyncCleanup(workspace.close)
+    return client, workspace
+
+
+class GuiApiTests(unittest.IsolatedAsyncioTestCase):
+    async def test_state_and_index(self):
+        client, workspace = await make_client(self)
+        response = await client.get("/api/state")
+        self.assertEqual(200, response.status)
+        state = await response.json()
+        self.assertEqual(SPEC, state["spec"]["markdown"])
+        index = await client.get("/")
+        self.assertIn("BT collaborative spec workspace", await index.text())
+
+    async def test_posting_requires_workspace_header(self):
+        client, workspace = await make_client(self)
+        denied = await client.post("/api/messages", json={"body": "hi"})
+        self.assertEqual(403, denied.status)
+        allowed = await client.post("/api/messages", json={"body": "hello agents"},
+                                    headers={"x-bt-workspace": "1"})
+        self.assertEqual(200, allowed.status)
+        self.assertTrue(any(m.author == "human" for m in workspace.messages))
+
+    async def test_spec_edit_and_decision_endpoints(self):
+        client, workspace = await make_client(self)
+        edit = await client.put("/api/spec", json={"markdown": SPEC + "\nmore\n", "note": "n"},
+                                headers={"x-bt-workspace": "1"})
+        self.assertEqual(200, edit.status)
+        self.assertEqual(2, workspace.spec.version)
+        bad = await client.post("/api/decision", json={"outcome": "bogus"},
+                                headers={"x-bt-workspace": "1"})
+        self.assertEqual(400, bad.status)
+        good = await client.post("/api/decision", json={"outcome": "defer", "rationale": "later"},
+                                 headers={"x-bt-workspace": "1"})
+        self.assertEqual(200, good.status)
+        self.assertEqual("defer", workspace.decision.outcome)
+
+    async def test_report_endpoint(self):
+        client, workspace = await make_client(self)
+        response = await client.get("/api/report")
+        self.assertEqual(200, response.status)
+        self.assertIn("Collaborative Spec Review", await response.text())
+
+    async def test_empty_spec_rejected(self):
+        with self.assertRaises(ValueError):
+            create_workspace("x" * 40001, title="t", source={}, copilot=DemoAgent())
+
+
+if __name__ == "__main__":
+    unittest.main()

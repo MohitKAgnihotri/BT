@@ -153,6 +153,28 @@ The prototype reuses the installed CLIs' existing authentication. It makes no Co
 3. Run the command above from a TTY, inspect the displayed source metadata, and enter `y` only if the transfer is approved.
 4. Inspect the local report and independently verify any quoted page evidence before relying on it.
 
+## Collaborative spec workspace (GUI)
+
+The next iteration of the MVP: a local web app where agents and the human work on one spec at
+the same time. Every reviewing agent reads the spec concurrently and posts findings, challenges,
+questions and proposals into section-anchored threads. The human can write into any thread
+(`@role-id` to address an agent), edit the spec (agents re-read and reassess each new version),
+start debate rounds in which agents challenge each other, ask the synthesizer for a consensus /
+dissent summary, and record the final decision. Everything streams live into the browser, and
+`/api/report` renders the full traceable record with spec-version digests.
+
+```bash
+python -m pip install -r requirements.txt
+# offline demo (no Copilot needed), or:
+python -m bt_mvp.gui --demo --spec my-spec.md
+# real backend:
+python -m bt_mvp.gui --page-url "https://example.atlassian.net/wiki/spaces/ENG/pages/12345/Design"
+```
+
+Then open the printed localhost URL. The server binds to 127.0.0.1 only, and state-changing
+endpoints require a workspace header so cross-site requests cannot drive the workspace. The
+`--demo` mode uses a scripted offline agent and never sends content anywhere.
+
 ## How to contribute
 
 1. Read the proposal and identify assumptions that need validation.
