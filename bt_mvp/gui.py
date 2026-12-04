@@ -623,10 +623,11 @@ document.getElementById("btn-debate").onclick = () =>
 document.getElementById("btn-synth").onclick = () =>
   authedFetch("/api/synthesize", {method: "POST"});
 document.getElementById("btn-report").onclick = async () => {
+  const w = window.open("", "_blank");
   const r = await authedFetch("/api/report");
-  if (!r.ok) return;
+  if (!r.ok) { if (w) w.close(); return; }
   const url = URL.createObjectURL(new Blob([await r.text()], {type: "text/markdown"}));
-  window.open(url, "_blank");
+  if (w) w.location = url; else window.open(url, "_blank");
 };
 document.getElementById("btn-decide").onclick = async () => {
   const outcome = document.getElementById("decision-outcome").value;
@@ -686,6 +687,11 @@ function connectEvents() {
     const ev = JSON.parse(e.data);
     if (ev.type === "snapshot") { state = ev.state; render(); return; }
     applyEvent(ev);
+  };
+  es.onerror = () => {
+    if (!state) authedFetch("/api/state").then(r => r.json()).then(s2 => {
+      if (s2 && s2.spec) { state = s2; render(); }
+    }).catch(() => {});
   };
 }
 async function boot() {
