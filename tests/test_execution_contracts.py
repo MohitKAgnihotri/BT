@@ -41,7 +41,7 @@ class ExecutionContractTests(unittest.TestCase):
                  "stage_definition_ref": ref("stage_definition", "d1"),
                  "status": "skipped", "required": True,
                  "skip_policy": "optional_only", "created_at": "2026-12-04T00:00:00Z"}
-        self.assertTrue(validate_record("StageRunV1", stage))
+        self.assertTrue(validate_record("StageRunV2", stage))
 
     def test_event_requires_actor_type_recorded_time_and_schema_version(self):
         event = {"identity": identity("workflow_event", "e1"),
@@ -84,7 +84,7 @@ class ExecutionContractTests(unittest.TestCase):
                    "input_digest": "a" * 64}
         second = copy.deepcopy(attempt)
         second["identity"] = identity("attempt", "a2")
-        records = {"invocation": [invocation], "AttemptV1": [attempt, second]}
+        records = {"invocation": [invocation], "AttemptV2": [attempt, second]}
         self.assertTrue(any("duplicate attempt ordinal" in e for e in validate_execution_graph(records)))
 
     def test_event_rejects_cross_workspace_entity(self):
@@ -116,7 +116,7 @@ class ExecutionContractTests(unittest.TestCase):
                    "recipient_ref": ref("participant", "p2"),
                    "purpose": "Review findings", "status": "delivered",
                    "created_at": "2026-12-04T00:00:00Z"}
-        self.assertTrue(validate_record("HandoffV1", handoff))
+        self.assertTrue(validate_record("HandoffV2", handoff))
 
 
 if __name__ == "__main__":
