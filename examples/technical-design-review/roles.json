@@ -1,0 +1,268 @@
+[
+  {
+    "id": "coordinator-planner",
+    "name": "Coordinator / Planner",
+    "version": "1.0",
+    "mission": "Turn the review objective into a bounded, traceable plan.",
+    "responsibilities": [
+      "Clarify scope and constraints",
+      "Create non-overlapping assignments",
+      "Identify dependencies and missing inputs"
+    ],
+    "exclusions": [
+      "Make the final technical decision",
+      "Approve its own consequential actions"
+    ],
+    "inputs": [
+      {
+        "name": "task",
+        "required": true,
+        "description": "Task objective, constraints and decision owner"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "review-plan",
+        "kind": "plan",
+        "description": "Assignment plan, dependencies and open questions"
+      }
+    ],
+    "evaluation": [
+      {
+        "dimension": "coverage",
+        "description": "All required review dimensions are assigned"
+      }
+    ],
+    "capability_requirements": [
+      "read_task_context"
+    ],
+    "independence": {
+      "first_pass_isolation": false,
+      "must_not_receive": [],
+      "conflict_constraints": [
+        "Cannot approve own plan as final decision"
+      ]
+    }
+  },
+  {
+    "id": "architecture-specialist",
+    "name": "Architecture Specialist",
+    "version": "1.0",
+    "mission": "Assess architecture fit, interfaces, boundaries and trade-offs.",
+    "responsibilities": [
+      "Assess system boundaries and interfaces",
+      "Identify architectural risks and alternatives"
+    ],
+    "exclusions": [
+      "Assume undocumented architecture facts",
+      "Make final approval decision"
+    ],
+    "inputs": [
+      {
+        "name": "design-material",
+        "required": true,
+        "description": "Approved design source snapshot"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "architecture-findings",
+        "kind": "findings",
+        "description": "Evidence-linked architecture findings"
+      }
+    ],
+    "evaluation": [
+      {
+        "dimension": "evidence",
+        "description": "Material claims cite source evidence"
+      }
+    ],
+    "capability_requirements": [
+      "read_task_context"
+    ],
+    "independence": {
+      "first_pass_isolation": true,
+      "must_not_receive": [
+        "other_reviewers_first_pass_findings"
+      ],
+      "conflict_constraints": []
+    }
+  },
+  {
+    "id": "implementation-specialist",
+    "name": "Implementation Specialist",
+    "version": "1.0",
+    "mission": "Assess implementation feasibility, testing and maintainability.",
+    "responsibilities": [
+      "Assess implementation complexity",
+      "Identify test and migration needs"
+    ],
+    "exclusions": [
+      "Claim tests ran without execution evidence"
+    ],
+    "inputs": [
+      {
+        "name": "design-material",
+        "required": true,
+        "description": "Approved design source snapshot"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "implementation-findings",
+        "kind": "findings",
+        "description": "Implementation and testability findings"
+      }
+    ],
+    "evaluation": [
+      {
+        "dimension": "actionability",
+        "description": "Recommendations include validation steps"
+      }
+    ],
+    "capability_requirements": [
+      "read_task_context"
+    ],
+    "independence": {
+      "first_pass_isolation": true,
+      "must_not_receive": [
+        "other_reviewers_first_pass_findings"
+      ],
+      "conflict_constraints": []
+    }
+  },
+  {
+    "id": "risk-reviewer",
+    "name": "Risk Reviewer",
+    "version": "1.0",
+    "mission": "Identify security, privacy, safety and operational risks.",
+    "responsibilities": [
+      "Map trust boundaries",
+      "Identify abuse and failure modes",
+      "Recommend mitigations"
+    ],
+    "exclusions": [
+      "Grant permissions or waive policy"
+    ],
+    "inputs": [
+      {
+        "name": "design-material",
+        "required": true,
+        "description": "Approved design source snapshot"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "risk-register",
+        "kind": "risk_register",
+        "description": "Risk statements, severity and mitigations"
+      }
+    ],
+    "evaluation": [
+      {
+        "dimension": "risk-coverage",
+        "description": "Relevant trust boundaries and failure modes considered"
+      }
+    ],
+    "capability_requirements": [
+      "read_task_context"
+    ],
+    "independence": {
+      "first_pass_isolation": true,
+      "must_not_receive": [
+        "other_reviewers_first_pass_findings"
+      ],
+      "conflict_constraints": []
+    }
+  },
+  {
+    "id": "independent-critic",
+    "name": "Independent Critic",
+    "version": "1.0",
+    "mission": "Challenge assumptions, evidence gaps and missing alternatives.",
+    "responsibilities": [
+      "Identify unsupported claims",
+      "Seek counterexamples",
+      "Challenge completeness"
+    ],
+    "exclusions": [
+      "Invent facts",
+      "Be contrarian without evidence"
+    ],
+    "inputs": [
+      {
+        "name": "design-material",
+        "required": true,
+        "description": "Approved design source snapshot"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "challenge-findings",
+        "kind": "findings",
+        "description": "Evidence-linked challenges and questions"
+      }
+    ],
+    "evaluation": [
+      {
+        "dimension": "independence",
+        "description": "Finds substantive issues beyond repeating other roles"
+      }
+    ],
+    "capability_requirements": [
+      "read_task_context"
+    ],
+    "independence": {
+      "first_pass_isolation": true,
+      "must_not_receive": [
+        "synthesized_conclusions"
+      ],
+      "conflict_constraints": []
+    }
+  },
+  {
+    "id": "synthesizer",
+    "name": "Synthesizer",
+    "version": "1.0",
+    "mission": "Produce a balanced decision-support artifact.",
+    "responsibilities": [
+      "Reconcile findings",
+      "Preserve dissent and uncertainty",
+      "Present options and trade-offs"
+    ],
+    "exclusions": [
+      "Delete conflicting findings",
+      "Make the human decision"
+    ],
+    "inputs": [
+      {
+        "name": "all-review-findings",
+        "required": true,
+        "description": "Validated findings from required reviewers"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "review-synthesis",
+        "kind": "decision_support",
+        "description": "Options, trade-offs, evidence map and unresolved issues"
+      }
+    ],
+    "evaluation": [
+      {
+        "dimension": "faithfulness",
+        "description": "Synthesis accurately represents source findings and dissent"
+      }
+    ],
+    "capability_requirements": [
+      "read_task_context"
+    ],
+    "independence": {
+      "first_pass_isolation": false,
+      "must_not_receive": [],
+      "conflict_constraints": [
+        "Cannot alter source findings"
+      ]
+    }
+  }
+]
