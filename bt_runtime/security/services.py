@@ -149,6 +149,12 @@ class ToolGatewayService:
                     return self._deny(request, principal_ref, "approval_invalid_expired_or_replayed",
                                       decision.policy_version)
             result = self.executor.execute(definition, arguments, request.get("idempotency_key"))
+            # Re-check both action grant and resource visibility after execution.
+            action_delivery = self.policy.authorize_action(
+                principal, resource, definition.capability, self.clock.now())
+            if not action_delivery.allowed:
+                return self._deny(request, principal_ref, "action_revoked_before_result_delivery",
+                                  action_delivery.policy_version)
             delivered = self.policy.authorize_read(principal, resource, resource.workspace_id,
                                                     "before_result_delivery")
             if not delivered.allowed:
