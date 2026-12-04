@@ -40,6 +40,23 @@ Plan: [docs/milestone-4-plan.md](milestone-4-plan.md) · Parent: [#14](https://g
 
 M4-01 establishes the canonical execution glossary and ownership model in [docs/execution-domain-model.md](execution-domain-model.md). The existing invocation, message, tool-request and context-snapshot schemas are starting points for M4, not proof that the runtime contracts are complete. Refine them in place and preserve compatibility/versioning notes.
 
+## Collaboration & Feedback Management
+
+Design baseline: [Requirements](collaboration-feedback-requirements.md) · [Architecture](collaboration-feedback-design.md)
+
+This is a cross-cutting capability coordinated with M4-04 typed messaging, M4-05 context provenance/isolation and M4-06 authorization. It does not replace those work items.
+
+| Work item | GitHub issue | Outcome |
+|---|---|---|
+| CFM-01 Domain and requirements baseline | Proposed | Accepted vocabulary, ownership boundaries, requirements and scenarios |
+| CFM-02 Collaboration records and schemas | Proposed | Versioned records, lifecycle semantics and semantic validation |
+| CFM-03 Visibility and review isolation | Proposed | Audience policy and negative leakage tests across all read paths |
+| CFM-04 Agent interaction and orchestration | Proposed | Provider-neutral operations, constraint context and feedback gates |
+| CFM-05 Reference workflow and validation | Proposed | Human → implementer → reviewer → human trace and tests |
+| CFM-06 Human reference UI | Proposed | Timeline, constraints, feedback inbox, target inspector and decision rail |
+
+Issue numbers will be assigned when these work items are accepted and created in GitHub. UI work follows contract stabilization; no framework or persistence choice is implied.
+
 ## Following milestones
 
 ### Milestone 5 — Evaluation and observability
