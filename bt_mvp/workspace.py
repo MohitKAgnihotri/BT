@@ -258,7 +258,10 @@ class Workspace:
         directory = os.path.dirname(os.path.abspath(self.store_path))
         fd, tmp = tempfile.mkstemp(dir=directory, prefix=".bt-workspace-", suffix=".tmp")
         try:
-            os.fchmod(fd, 0o600)
+            try:
+                os.fchmod(fd, 0o600)
+            except AttributeError:
+                os.chmod(tmp, 0o600)
             with os.fdopen(fd, "w", encoding="utf-8") as handle:
                 json.dump(data, handle, ensure_ascii=False)
             os.replace(tmp, self.store_path)

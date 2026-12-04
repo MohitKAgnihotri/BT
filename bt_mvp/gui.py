@@ -286,9 +286,14 @@ def main(argv: list[str] | None = None) -> int:
     def acquire_store_lock():
         if not args.store:
             return None
-        import fcntl
+        try:
+            import fcntl
+        except ImportError:
+            print("Warning: file locking is unavailable on this platform; the store is not "
+                  "protected against a second instance.")
+            return None
         lock_path = args.store + ".lock"
-        handle = open(lock_path, "w")
+        handle = open(lock_path, "a")
         try:
             fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:
@@ -305,7 +310,7 @@ def main(argv: list[str] | None = None) -> int:
             copilot = CopilotAcpClient()
             await copilot.__aenter__()
         try:
-            if restoring:
+            if args.store and os.path.exists(args.store):
                 workspace = Workspace.restore(copilot, args.store)
                 print(f"Restored workspace: spec v{workspace.spec.version}, "
                       f"{len(workspace.messages)} messages")
@@ -341,13 +346,13 @@ def main(argv: list[str] | None = None) -> int:
     if lock == "busy":
         return 1
     try:
-        asyncio.run(run())
+        result = asyncio.run(run())
     except KeyboardInterrupt:
         return 0
     finally:
         if lock not in (None, "busy"):
             lock.close()
-    return 0
+    return result if isinstance(result, int) else 0
 
 
 PAGE = r"""<!doctype html>
