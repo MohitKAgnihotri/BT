@@ -1,0 +1,71 @@
+{
+  "task": {
+    "id": "task:design-review:001",
+    "title": "Review the proposed device telemetry design",
+    "objective": "Identify correctness, maintainability, operational and security concerns before implementation.",
+    "owner": "engineering-team",
+    "decision_owner": "technical-lead",
+    "status": "draft",
+    "created_at": "2026-12-04T09:00:00Z",
+    "constraints": [
+      "Do not modify source code or external systems.",
+      "Use only supplied design material and explicitly referenced evidence.",
+      "Separate observed facts from assumptions and recommendations."
+    ],
+    "context": []
+  },
+  "assignments": [
+    {
+      "id": "assignment:architecture",
+      "task_id": "task:design-review:001",
+      "role_id": "domain-specialist-architecture",
+      "role_version": "1.0",
+      "question": "Does the design satisfy its stated requirements and fit the existing architecture?",
+      "status": "pending",
+      "permitted_capabilities": [
+        "read_task_context"
+      ],
+      "action_policy": "read_only",
+      "depends_on": []
+    },
+    {
+      "id": "assignment:implementation",
+      "task_id": "task:design-review:001",
+      "role_id": "domain-specialist-implementation",
+      "role_version": "1.0",
+      "question": "What implementation, testing and maintenance risks are present?",
+      "status": "pending",
+      "permitted_capabilities": [
+        "read_task_context"
+      ],
+      "action_policy": "read_only",
+      "depends_on": []
+    },
+    {
+      "id": "assignment:risk",
+      "task_id": "task:design-review:001",
+      "role_id": "risk-security-reviewer",
+      "role_version": "1.0",
+      "question": "What trust-boundary, privacy, security and operational failure modes need controls?",
+      "status": "pending",
+      "permitted_capabilities": [
+        "read_task_context"
+      ],
+      "action_policy": "read_only",
+      "depends_on": []
+    },
+    {
+      "id": "assignment:critic",
+      "task_id": "task:design-review:001",
+      "role_id": "independent-critic",
+      "role_version": "1.0",
+      "question": "Which assumptions, unsupported claims or important alternatives have been missed?",
+      "status": "pending",
+      "permitted_capabilities": [
+        "read_task_context"
+      ],
+      "action_policy": "read_only",
+      "depends_on": []
+    }
+  ]
+}
