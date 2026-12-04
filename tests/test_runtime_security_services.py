@@ -227,6 +227,33 @@ class RuntimeSecurityServiceTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             canonical_digest({"x": float("nan")})
 
+    def test_context_policy_change_at_denial_is_detected(self):
+        class DenyWithNewPolicy(FakePolicy):
+            def authorize_read(inner, principal, resource, workspace_id, phase):
+                decision = super(DenyWithNewPolicy, inner).authorize_read(principal, resource, workspace_id, phase)
+                version = "policy/2" if phase == "before_delivery" else decision.policy_version
+                return AuthorizationDecision(False if phase == "before_delivery" else decision.allowed,
+                                             "revoked", version, "decision:" + version)
+        service = ContextService(FakeIdentity(), DenyWithNewPolicy(), FakeCatalog(self.resource),
+            self.source, FakeSnapshots(), self.audit)
+        with self.assertRaises(RuntimeError):
+            service.assemble("valid", ["doc-1"], "ws-1", "snap-deny-mix")
+
+    def test_context_source_failure_does_not_leak_provider_text(self):
+        class ExplodingSource:
+            def read(inner, resource):
+                raise RuntimeError("secret internal provider detail")
+        service = ContextService(FakeIdentity(), self.policy, FakeCatalog(self.resource),
+            ExplodingSource(), FakeSnapshots(), self.audit)
+        try:
+            service.assemble("valid", ["doc-1"], "ws-1", "snap-fail")
+        except RuntimeError as exc:
+            self.assertNotIn("secret internal provider detail", str(exc))
+        else:
+            self.fail("assembly should fail when the source read fails")
+        self.assertTrue(any(event["event_type"] == "context.read.failed"
+                            for event in self.audit.events))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -44,24 +44,36 @@ class ContextService:
         if not workspace_id:
             raise PermissionError("workspace is required")
         items = []
-        policy_versions = set()
+        observed_versions: set[str] = set()
+
+        def track_policy_version(version: str) -> None:
+            observed_versions.add(version)
+            if len(observed_versions) > 1:
+                raise RuntimeError("authorization policy changed during context assembly")
+
         for reference in references:
             resource = self.catalog.describe(reference)
             if resource is None or resource.workspace_id != workspace_id:
                 continue
             before = self.policy.authorize_read(principal, resource, workspace_id, "before_retrieval")
+            track_policy_version(before.policy_version)
             if not before.allowed:
                 self._audit("context.read.denied", principal.principal_ref, reference,
                             before.reason, before.policy_version)
                 continue
-            policy_versions.add(before.policy_version)
-            content = self.source.read(resource)
+            try:
+                content = self.source.read(resource)
+            except Exception:
+                # Fail the assembly without propagating provider exception text.
+                self._audit("context.read.failed", principal.principal_ref, reference,
+                            "source_read_failed", before.policy_version)
+                raise RuntimeError("context source read failed") from None
             after = self.policy.authorize_read(principal, resource, workspace_id, "before_delivery")
+            track_policy_version(after.policy_version)
             if not after.allowed:
                 self._audit("context.delivery.denied", principal.principal_ref, reference,
                             after.reason, after.policy_version)
                 continue
-            policy_versions.add(after.policy_version)
             items.append({
                 "reference": reference,
                 "content_digest": canonical_digest(content),
@@ -74,8 +86,7 @@ class ContextService:
             })
             self._audit("context.read.allowed", principal.principal_ref, reference,
                         "allowed", after.policy_version)
-        if len(policy_versions) > 1:
-            raise RuntimeError("authorization policy changed during context assembly")
+        policy_versions = observed_versions
         snapshot = {
             "id": snapshot_id, "workspace_id": workspace_id,
             "captured_at": self.clock.now().isoformat(), "items": items,
