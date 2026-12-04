@@ -18,6 +18,12 @@ Parent: [#3 — Milestone 3: Squad, role and workflow model](https://github.com/
 
 The initial proposal and examples are in branch design/squad-role-workflow-model-v1. These issues track refinement, validation and acceptance; they are not all marked complete merely because a first draft exists.
 
+## Design baseline review
+
+Parent: [#12 — Design baseline review](https://github.com/MohitKAgnihotri/BT/issues/12)
+
+The remediation branch adds deterministic schema/semantic validation, negative fixtures, lifecycle/security/execution/evaluation design notes and a rule catalogue. CI evidence and human acceptance remain required before closing the review.
+
 ## Following milestones
 
 ### Milestone 4 — Agent execution and interaction model
