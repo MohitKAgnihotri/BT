@@ -185,6 +185,8 @@ def main(argv=None):
             workspace = (Workspace.restore(backend, args.store) if restoring else
                          create_workspace(markdown, title=title, source=source, copilot=backend))
             workspace.store_path = args.store
+            if args.demo:
+                workspace.source = {**workspace.source, "demo": True}
             from bt_mvp.publishing import Publisher, bind_source
             if source_html:
                 bind_source(workspace, source_html)

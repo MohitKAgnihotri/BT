@@ -270,6 +270,7 @@ class Workspace:
             "decision": asdict(self.decision) if self.decision else None,
             "decision_current": bool(self.decision and self.decision.spec_version == self.spec.version),
             "publish_receipt": self.publish_receipt,
+            "publishing_available": bool(self.source_binding and not self.source.get("demo")),
         }
 
     def subscribe(self) -> asyncio.Queue:

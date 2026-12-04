@@ -19,6 +19,32 @@ async def make_client(test_case):
 
 
 class GuiApiTests(unittest.IsolatedAsyncioTestCase):
+    async def test_publish_routes_require_auth_accept_and_explicit_confirmation(self):
+        from bt_mvp.publishing import Publisher, bind_source
+        from tests.test_mvp_publishing import NativeFixture, URL, MD
+        native = NativeFixture()
+        workspace = create_workspace(MD, title="Design",
+            source={"url": URL, "page_id": "12345", "version": "7"}, copilot=DemoAgent())
+        bind_source(workspace, native.fetch(URL, draft=False))
+        client = TestClient(TestServer(make_app(workspace, publisher=Publisher(adapter=native))))
+        await client.start_server()
+        self.addAsyncCleanup(client.close)
+        self.addAsyncCleanup(workspace.close)
+        self.assertEqual(403, (await client.post("/api/publish/prepare")).status)
+        headers = {"x-bt-workspace": "1"}
+        self.assertEqual(409, (await client.post("/api/publish/prepare", headers=headers)).status)
+        state = await (await client.get("/api/state")).json()
+        self.assertTrue(state["publishing_available"])
+        self.assertNotIn("data-local-id", str(state))
+        workspace.edit_spec(MD.replace("Build it.", "Build safely."))
+        workspace.record_decision("accept", "Reviewed")
+        preview = await (await client.post("/api/publish/prepare", headers=headers)).json()
+        self.assertEqual([], native.writes)
+        self.assertNotIn("snapshot", str(preview))
+        receipt = await client.post("/api/publish/confirm", json={
+            "preparation_id": preview["preparation_id"]}, headers=headers)
+        self.assertEqual("verified", (await receipt.json())["status"])
+
     async def test_state_and_index(self):
         client, workspace = await make_client(self)
         response = await client.get("/api/state")

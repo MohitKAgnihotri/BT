@@ -181,6 +181,13 @@ class PublishingTests(unittest.IsolatedAsyncioTestCase):
             await self.publisher.prepare(self.workspace)
         self.assertEqual([], self.native.writes)
 
+    async def test_unsupported_new_media_cannot_be_silently_flattened(self):
+        self.workspace.edit_spec(MD + "\n![Architecture](https://example.com/image.png)\n")
+        self.workspace.record_decision("accept", "Reviewed")
+        with self.assertRaises(PublishUnsupported):
+            await self.publisher.prepare(self.workspace)
+        self.assertEqual([], self.native.writes)
+
     async def test_import_requires_matching_versions(self):
         self.native.version = "8"
         with self.assertRaises(PublishConflict):

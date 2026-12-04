@@ -30,7 +30,9 @@ class WorkspaceBrowserTests(unittest.TestCase):
         self.addCleanup(self.scratch.cleanup)
         self.process = subprocess.Popen(
             [sys.executable, "-m", "tests.fixtures.workspace_browser_server",
-             self.scratch.name], cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+             self.scratch.name] + (["--publish-fixture"] if
+                 self._testMethodName.startswith("test_publish_") else []),
+            cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
             text=True)
         self.addCleanup(self.stop_server)
         ready = Path(self.scratch.name) / "ready"
@@ -120,6 +122,9 @@ class WorkspaceBrowserTests(unittest.TestCase):
         self.page.locator("#comment-body").fill("Anchored note")
         self.page.get_by_role("button", name="Post comment", exact=True).click()
         thread = self.page.locator(".thread").filter(has_text="Anchored note").first
+        thread.wait_for()
+        # All five reviewing roles reply before resolution; later replies reopen threads.
+        thread.get_by_role("button", name="Mark answered", exact=True).nth(4).wait_for()
         thread.get_by_role("button", name="Resolve", exact=True).click()
         self.page.get_by_role("button", name="Resolved", exact=False).click()
         self.page.locator(".thread").filter(has_text="Anchored note").first.wait_for()
@@ -208,3 +213,32 @@ class WorkspaceBrowserTests(unittest.TestCase):
         page.get_by_role("button", name="Reject suggestion", exact=True).first.click()
         page.locator(".message").filter(has_text="Suggestion rejected").wait_for()
         self.assertEqual([], self.dialogs)
+
+    def test_local_publish_disabled_with_explanation(self):
+        self.assertTrue(self.page.get_by_role("button", name="Publish", exact=True).is_disabled())
+        self.assertIn("export", self.page.locator("#publish-availability").inner_text().lower())
+
+    def test_publish_preview_confirmation_and_verified_receipt(self):
+        page = self.page
+        requests = []
+        page.on("request", lambda request: requests.append(request.url))
+        self.assertTrue(page.get_by_role("button", name="Publish", exact=True).is_disabled())
+        page.get_by_role("button", name="Edit spec", exact=True).click()
+        editor = page.locator("#spec-editor")
+        editor.fill(editor.input_value().replace("Build it.", "Build safely."))
+        page.get_by_role("button", name="Save version", exact=True).click()
+        page.wait_for_function("() => document.querySelector('#document').textContent.includes('Build safely.')")
+        page.get_by_role("button", name="Record decision", exact=True).click()
+        page.locator("#rationale").fill("Approved for publication")
+        page.get_by_role("button", name="Record outcome", exact=True).click()
+        page.get_by_role("button", name="Publish", exact=True).click()
+        page.locator("#publish .diff").filter(has_text="Build safely.").wait_for()
+        self.assertIn("example.atlassian.net", page.locator("#publish").inner_text())
+        self.assertNotIn("snapshot", page.locator("body").inner_text().lower())
+        self.assertFalse(any("/publish/confirm" in url for url in requests))
+        page.get_by_role("button", name="Confirm publication", exact=True).click()
+        page.locator("#publish-status").filter(has_text="verified").wait_for()
+        self.assertEqual([], self.dialogs)
+        self.assertTrue(all(url.startswith(self.url) for url in requests), requests)
+        page.get_by_role("button", name="Publish", exact=True).click()
+        page.locator("#publish").filter(has_text="No unpublished changes").wait_for()

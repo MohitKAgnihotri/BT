@@ -9,6 +9,7 @@ import secrets
 import time
 
 from bs4 import BeautifulSoup, Tag
+from markdown_it import MarkdownIt
 
 from bt_mvp import confluence
 from bt_mvp.rendering import diff_text, render_fragment
@@ -65,6 +66,12 @@ def bind_source(workspace, page):
 
 
 def _operations(binding, markdown):
+    def media(source):
+        return [(child.content, child.attrs) for token in MarkdownIt("commonmark").parse(source)
+                for child in (token.children or []) if child.type == "image"]
+
+    if media(binding["markdown"]) != media(markdown):
+        raise PublishUnsupported("Media changes cannot be published; export or edit in Confluence")
     old = _nodes(render_fragment(binding["markdown"])[0])
     new = _nodes(render_fragment(markdown)[0])
     remote = _nodes(binding["html"])
@@ -127,7 +134,7 @@ class Publisher:
 
     def _binding(self, workspace):
         binding = workspace.source_binding
-        if not binding or any(workspace.source.get(k) != binding[k]
+        if workspace.source.get("demo") or not binding or any(workspace.source.get(k) != binding[k]
                               for k in ("url", "page_id", "version")):
             raise PublishUnsupported("Only a consistently imported Confluence page can publish; reimport")
         decision = workspace.decision

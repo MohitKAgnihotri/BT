@@ -1,7 +1,7 @@
 import {request, showError, connectEvents} from "./api.js";
 import {renderDocument, selectedAnchor} from "./document.js";
-import {renderDiscussion, configureDiscussion, updateTurn, resetTurns} from "./discussion.js";
-import {showHistory} from "./history.js";
+import {renderDiscussion, configureDiscussion, updateTurn, resetTurns, node, button} from "./discussion.js";
+import {showHistory, renderDiff} from "./history.js";
 
 let state = null;
 let editingVersion = null;
@@ -9,11 +9,17 @@ let events = null;
 let anchor = null;
 let refreshSequence = 0;
 let decisionVersion = null;
+let preparation = null;
+let preparing = false;
+let savingSpec = false;
 const filters = {active: "Open"};
 const el = id => document.getElementById(id);
 const safely = fn => async event => {
   if (event) event.preventDefault();
+  const submitter = event?.submitter;
+  if (submitter) submitter.disabled = true;
   try { showError(""); await fn(event); } catch (error) { showError(error.message); }
+  finally { if (submitter) submitter.disabled = false; }
 };
 async function refresh() {
   const sequence = ++refreshSequence;
@@ -23,12 +29,31 @@ async function refresh() {
   render();
 }
 function render() {
+  el("save-spec").disabled = savingSpec;
+  el("decision-toggle").disabled = savingSpec;
+  el("edit-toggle").disabled = savingSpec;
   el("title").textContent = state.title;
   el("spec-version").textContent = `v${state.spec.version}` + (state.decision ?
     ` · ${state.decision.outcome}${state.decision_current ? "" : " (older version)"}` : "");
   renderDocument(state);
   renderDiscussion(state, filters);
+  const allowed = state.publishing_available && state.decision_current &&
+    state.decision.outcome === "accept" && state.publish_receipt?.status !== "unknown";
+  el("publish-toggle").disabled = !allowed || preparing;
+  el("publish-availability").textContent = !state.publishing_available ?
+    "Local/demo or legacy import: export the report; publication requires a fresh Confluence import." :
+    !allowed ? "Publishing requires a current-version Accept decision and no unknown publication." :
+    "Publish prepares a preview; only your explicit confirmation writes to Confluence.";
+  if (state.publish_receipt) {
+    const r = state.publish_receipt;
+    el("publish-status").textContent = `Publication ${r.status} · ${r.url} · version ${r.version || "unknown"} · ${r.participant_name}`;
+  }
+  if (preparation && preparation.basis !== publishBasis()) {
+    preparation = null;
+    el("publish").replaceChildren(node("p", "Spec or decision changed. Prepare a new publication preview."));
+  }
 }
+function publishBasis() { return JSON.stringify([state.spec.digest, state.decision]); }
 configureDiscussion(refresh);
 function setEditing(value) {
   el("edit-pane").hidden = !value;
@@ -43,12 +68,16 @@ function setEditing(value) {
 el("edit-toggle").onclick = () => setEditing(true);
 el("cancel-edit").onclick = () => setEditing(false);
 el("save-spec").onclick = safely(async () => {
-  await request("/api/spec", {method: "PUT", body: JSON.stringify({
-    markdown: el("spec-editor").value, note: el("version-note").value,
-    expected_version: editingVersion, participant_id: sessionStorage.getItem("bt-participant") || "human"
-  })});
-  setEditing(false);
-  await refresh();
+  savingSpec = true;
+  render();
+  try {
+    await request("/api/spec", {method: "PUT", body: JSON.stringify({
+      markdown: el("spec-editor").value, note: el("version-note").value,
+      expected_version: editingVersion, participant_id: sessionStorage.getItem("bt-participant") || "human"
+    })});
+    setEditing(false);
+    await refresh();
+  } finally { savingSpec = false; render(); }
 });
 function selectionChanged() {
   if (!state || !el("edit-pane").hidden) return;
@@ -89,6 +118,38 @@ el("composer").onsubmit = safely(async () => {
 el("debate").onclick = safely(() => request("/api/debate", {method: "POST"}));
 el("synthesize").onclick = safely(() => request("/api/synthesize", {method: "POST"}));
 el("history-toggle").onclick = safely(() => showHistory(state));
+el("publish-toggle").onclick = safely(async () => {
+  const basis = publishBasis();
+  preparing = true;
+  render();
+  try {
+    const preview = await request("/api/publish/prepare", {method: "POST"});
+    if (basis !== publishBasis()) throw new Error("Spec or decision changed; prepare again.");
+    const pane = el("publish");
+    pane.replaceChildren(node("h2", "Publish to Confluence"),
+      node("p", `Target: ${preview.target} · base version ${preview.base_version}`));
+    if (preview.noop) {
+      pane.append(node("p", "No unpublished changes."));
+    } else {
+      preparation = {...preview, basis};
+      pane.append(node("p", preview.instructions), renderDiff(preview.diff),
+        button("Confirm publication", async () => {
+          const current = preparation;
+          if (!current) throw new Error("Prepare a new publication preview.");
+          preparation = null;
+          pane.replaceChildren(node("p", "Publishing; do not retry an uncertain write."));
+          const receipt = await request("/api/publish/confirm", {method: "POST",
+            body: JSON.stringify({preparation_id: current.preparation_id,
+              participant_id: sessionStorage.getItem("bt-participant") || "human"})});
+          pane.replaceChildren(node("p", `Publication ${receipt.status}.`));
+          await refresh();
+        }));
+    }
+    pane.append(button("Close publication", () => {preparation = null; pane.hidden = true;}));
+    pane.hidden = false;
+    (pane.querySelector("button") || pane).focus();
+  } finally { preparing = false; render(); }
+});
 const openDrawer = (id, focus) => {
   el(id).hidden = false;
   el(focus).focus();
