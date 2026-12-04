@@ -63,14 +63,25 @@ def fetch_draft(page_url, *, runner=subprocess.run, draft=True):
             html = body.get("value")
         source = _validate_page_url(data.get("externalUrl", ""))
         metadata = data.get("metadata", {})
+        if not isinstance(metadata, dict):
+            raise ValueError("Malformed native publication metadata")
         version = _version_string(metadata.get("version", data.get("version")))
         token = data.get("snapshotToken", "")
         if (data.get("type") != "page" or data.get("id") != _page_id_from_url(requested)
                 or _page_id_from_url(source) != data.get("id")
                 or _page_origin(source) != _page_origin(requested)
                 or not isinstance(html, str) or not html.strip() or version is None
+                or any(not isinstance(data.get(key), str) or not data[key]
+                       for key in ("title", "status", "spaceId"))
                 or not isinstance(token, str) or (draft and not token)):
             raise ValueError("Incomplete or mismatched native page identity/snapshot")
+        known = {"id", "type", "externalUrl", "version", "body", "metadata", "detail",
+                 "snapshotToken", "title", "status", "spaceId"}
+        state = {key: data[key] for key in ("title", "status", "spaceId")}
+        state["metadata"] = {key: value for key, value in metadata.items()
+                             if key not in {"version", "author", "analytics", "hasSpaceInstructions"}}
+        state["extra"] = {key: value for key, value in data.items() if key not in known}
+        metadata = {**metadata, "spaceId": data["spaceId"], "publication_state": state}
         return ConfluenceDraft(data["id"], source, version, token, html, metadata)
 
 

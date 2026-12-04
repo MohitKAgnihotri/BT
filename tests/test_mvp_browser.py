@@ -105,6 +105,71 @@ class WorkspaceBrowserTests(unittest.TestCase):
         self.assertNotEqual("@risk-reviewer Explain this text",
                             thread.locator(".anchor-button").inner_text())
 
+    def test_composer_quote_is_not_silently_replaced_by_another_selection(self):
+        page = self.page
+        self.select_quote()
+        page.get_by_role("button", name="Comment on selection").click()
+        page.evaluate("""() => {
+          const text = document.querySelectorAll('#document .spec-section p')[1].firstChild;
+          const range = document.createRange();
+          range.selectNodeContents(text);
+          getSelection().removeAllRanges(); getSelection().addRange(range);
+          document.dispatchEvent(new Event('mouseup'));
+        }""")
+        self.assertEqual("hi", page.locator("#selected-quote").inner_text())
+        page.locator("#comment-body").fill("@risk-reviewer Preserve displayed quote")
+        page.get_by_role("button", name="Post comment", exact=True).click()
+        thread = page.locator(".thread").filter(has_text="Preserve displayed quote").first
+        thread.wait_for()
+        self.assertEqual("hi", thread.locator(".anchor-button").inner_text())
+
+    def test_reply_draft_focus_and_cursor_survive_refresh_and_filter_switch(self):
+        page = self.page
+        page.locator("#comment-body").fill("@risk-reviewer Draft retention thread")
+        page.get_by_role("button", name="Post comment", exact=True).click()
+        thread = page.locator(".thread").filter(has_text="Draft retention thread").first
+        thread.get_by_role("button", name="Mark answered", exact=True).wait_for()
+        reply = thread.locator("textarea")
+        reply.fill("Unsent draft text")
+        reply.evaluate("el => el.setSelectionRange(3, 8)")
+        page.request.post(self.url + "api/participants", data={"display_name": "Refresh peer"},
+                          headers={"x-bt-workspace": "1"})
+        page.locator("#participants").filter(has_text="Refresh peer").wait_for()
+        self.assertTrue(reply.evaluate("el => el === document.activeElement"))
+        self.assertEqual([3, 8], reply.evaluate("el => [el.selectionStart, el.selectionEnd]"))
+        page.get_by_role("button", name="Resolved", exact=False).click()
+        thread.wait_for(state="hidden")
+        page.get_by_role("button", name="Open (", exact=False).click()
+        self.assertEqual("Unsent draft text", reply.input_value())
+
+    def test_ordinary_reply_does_not_answer_question_and_clears_after_refresh(self):
+        page = self.page
+        page.locator("#comment-body").fill("@risk-reviewer Explicit answer required")
+        page.get_by_role("button", name="Post comment", exact=True).click()
+        thread = page.locator(".thread").filter(has_text="Explicit answer required").first
+        thread.get_by_role("button", name="Mark answered", exact=True).wait_for()
+        question_id = thread.locator(".message").filter(
+            has=page.get_by_role("button", name="Mark answered", exact=True)).get_attribute("data-message")
+        held = []
+        page.route("**/api/messages", lambda route: held.append(route))
+        reply = thread.locator("textarea")
+        reply.fill("Unrelated comment, not an answer")
+        thread.get_by_role("button", name="Reply", exact=True).click()
+        page.wait_for_function("() => document.querySelector('#threads')")
+        page.request.post(self.url + "api/participants", data={"display_name": "Refresh while posting"},
+                          headers={"x-bt-workspace": "1"})
+        page.locator("#participants").filter(has_text="Refresh while posting").wait_for()
+        self.assertEqual(1, len(held))
+        held[0].continue_()
+        thread.locator(".message").filter(has_text="Unrelated comment, not an answer").wait_for()
+        self.assertTrue(thread.locator(f'[data-message="{question_id}"]').get_by_role(
+            "button", name="Mark answered", exact=True).is_visible())
+        page.wait_for_function("""() => {
+          const card = [...document.querySelectorAll('.thread')].find(t =>
+            t.textContent.includes('Explicit answer required'));
+          return card && card.querySelector('textarea').value === '';
+        }""")
+
     def test_typing_is_in_reply_thread_and_questions_need_human(self):
         self.page.locator("#comment-body").fill("@risk-reviewer Review for ownership")
         self.page.get_by_role("button", name="Post comment", exact=True).click()

@@ -2,6 +2,7 @@ import asyncio
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from bt_mvp.gui import DemoAgent
 from bt_mvp.workspace import Workspace
@@ -11,6 +12,46 @@ SPEC = "# Goals\n\nBuild it.\n\n# Ops\n\nOwn it.\n"
 
 
 class CollaborationStateTests(unittest.IsolatedAsyncioTestCase):
+    async def test_persistence_failure_during_agent_response_ends_turn(self):
+        ws = self.workspace()
+        with patch.object(ws, "_persist", side_effect=OSError("private storage path")):
+            ws.store_path = "unused.json"
+            ws._schedule("risk-reviewer", "initial")
+            await ws.wait_idle()
+        self.assertEqual("error", ws.participants["risk-reviewer"].status)
+        terminals = [e for e in ws.events if e["type"] == "agent_turn_failed"]
+        self.assertEqual(1, len(terminals))
+        self.assertNotIn("private storage path", str(terminals))
+        self.assertEqual([], ws.messages)
+
+    async def test_reply_to_detached_legacy_thread_never_invents_anchor(self):
+        ws = self.workspace()
+        message = ws._add_message("risk-reviewer", "comment", "Historical note")
+        ws.threads[message.thread_id].anchor = None
+        ws._add_message("human", "comment", "New discussion", thread_id=message.thread_id)
+        self.assertIsNone(ws.threads[message.thread_id].anchor)
+        self.assertTrue(ws.snapshot()["threads"][0]["outdated"])
+
+    async def test_cancelling_a_queued_turn_clears_activity(self):
+        ws = self.workspace()
+        ws._semaphore = asyncio.Semaphore(0)
+        ws._schedule("risk-reviewer", "initial")
+        await asyncio.sleep(0)
+        self.assertEqual("queued", ws.participants["risk-reviewer"].status)
+        await ws.close()
+        self.assertEqual("idle", ws.participants["risk-reviewer"].status)
+        self.assertIn("agent_turn_cancelled", {e["type"] for e in ws.events})
+
+    async def test_prompt_failure_ends_turn_with_sanitized_error(self):
+        ws = self.workspace()
+        with patch.object(ws, "_agent_prompt", side_effect=ValueError("private source")):
+            ws._schedule("risk-reviewer", "initial")
+            await ws.wait_idle()
+        self.assertEqual("error", ws.participants["risk-reviewer"].status)
+        failed = [e for e in ws.events if e["type"] == "agent_turn_failed"]
+        self.assertEqual(1, len(failed))
+        self.assertNotIn("private source", str(failed))
+
     def workspace(self):
         ws = Workspace(DemoAgent(delay=0), title="Spec", markdown=SPEC, source={})
         self.addAsyncCleanup(ws.close)

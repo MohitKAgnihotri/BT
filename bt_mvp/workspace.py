@@ -409,11 +409,12 @@ class Workspace:
                      replies_to: str | None = None, thread_id: str | None = None,
                      edit: str | None = None, spec_version: int | None = None,
                      anchor: dict | None = None) -> Message:
+        existing_threads = set(self.threads)
         if thread_id is not None and thread_id in self.threads:
             thread = self.threads[thread_id]
         else:
             thread = self._thread_for(section, replies_to, author, body)
-        if thread.anchor is None and (spec_version is None or spec_version == self.spec.version):
+        if thread.id not in existing_threads and (spec_version is None or spec_version == self.spec.version):
             if anchor is None:
                 candidates = [s for s in self.document.sections if s.heading == section or s.id == section]
                 anchor = {"section_id": candidates[0].id} if len(candidates) == 1 else {}
@@ -677,60 +678,59 @@ class Workspace:
         turn_id = _short_id()
         async with self._agent_locks[agent_id]:
             self._set_status(agent_id, "queued", _MODE_LABELS[mode])
-            async with self._semaphore:
-                self._set_status(agent_id, "thinking", _MODE_LABELS[mode])
-                turn_spec_version = self.spec.version
-                prompt = self._agent_prompt(role, mode, trigger)
-                self._emit("agent_turn_started", participant=agent_id, turn=turn_id, mode=mode,
-                           thread_id=trigger.thread_id if trigger else None,
-                           spec_version=self.spec.version,
-                           prompt_digest=hashlib.sha256(prompt.encode("utf-8")).hexdigest())
+            try:
+                async with self._semaphore:
+                    self._set_status(agent_id, "thinking", _MODE_LABELS[mode])
+                    turn_spec_version = self.spec.version
+                    prompt = self._agent_prompt(role, mode, trigger)
+                    self._emit("agent_turn_started", participant=agent_id, turn=turn_id, mode=mode,
+                               thread_id=trigger.thread_id if trigger else None,
+                               spec_version=self.spec.version,
+                               prompt_digest=hashlib.sha256(prompt.encode("utf-8")).hexdigest())
 
-                def on_text(chunk: str) -> None:
-                    self._emit("agent_delta", participant=agent_id, turn=turn_id,
-                               thread_id=trigger.thread_id if trigger else None, text=chunk)
+                    def on_text(chunk: str) -> None:
+                        self._emit("agent_delta", participant=agent_id, turn=turn_id,
+                                   thread_id=trigger.thread_id if trigger else None, text=chunk)
 
-                try:
                     reply = await self._run_role(role, prompt, on_text)
-                except asyncio.CancelledError:
-                    self._emit("agent_turn_cancelled", participant=agent_id, turn=turn_id)
-                    self._set_status(agent_id, "idle")
-                    raise
-                except Exception as exc:
-                    self._emit("agent_turn_failed", participant=agent_id, turn=turn_id,
-                               error=f"Agent turn failed ({type(exc).__name__})")
-                    self._set_status(agent_id, "error", "Turn failed; retry explicitly")
-                    return
-                default_thread = trigger.thread_id if trigger is not None else None
-                for item in parse_agent_messages(reply):
-                    if item.get("resolve_thread"):
-                        try:
-                            self.vote_resolution(item["resolve_thread"], agent_id,
-                                                 item.get("discussion_revision"))
-                        except ValueError:
-                            pass
-                        continue
-                    if item.get("suggestion") and turn_spec_version == self.spec.version:
-                        suggestion = item["suggestion"]
-                        try:
-                            self.propose_section(agent_id, suggestion["section_id"],
-                                                 suggestion["base_digest"], suggestion["replacement"],
-                                                 item["body"])
-                        except (ValueError, KeyError, TypeError):
-                            self._add_message(agent_id, "comment",
-                                              item["body"] + "\n[Section suggestion could not be applied.]")
-                        continue
-                    thread_id = default_thread if item["replies_to"] is None else None
-                    if thread_id is None and item["replies_to"] is None and mode == "respond":
-                        thread_id = default_thread
-                    message = self._add_message(agent_id, item["kind"], item["body"],
-                                      section=item["section"], replies_to=item["replies_to"],
-                                      thread_id=thread_id, edit=item.get("edit"),
-                                      spec_version=turn_spec_version)
-                    if item.get("addressed_to") == [HUMAN] and message.kind == "question":
-                        self._address_question(message.id)
+                    default_thread = trigger.thread_id if trigger is not None else None
+                    for item in parse_agent_messages(reply):
+                        if item.get("resolve_thread"):
+                            try:
+                                self.vote_resolution(item["resolve_thread"], agent_id,
+                                                     item.get("discussion_revision"))
+                            except ValueError:
+                                pass
+                            continue
+                        if item.get("suggestion") and turn_spec_version == self.spec.version:
+                            suggestion = item["suggestion"]
+                            try:
+                                self.propose_section(agent_id, suggestion["section_id"],
+                                                     suggestion["base_digest"], suggestion["replacement"],
+                                                     item["body"])
+                            except (ValueError, KeyError, TypeError):
+                                self._add_message(agent_id, "comment",
+                                                  item["body"] + "\n[Section suggestion could not be applied.]")
+                            continue
+                        thread_id = default_thread if item["replies_to"] is None else None
+                        if thread_id is None and item["replies_to"] is None and mode == "respond":
+                            thread_id = default_thread
+                        message = self._add_message(agent_id, item["kind"], item["body"],
+                                          section=item["section"], replies_to=item["replies_to"],
+                                          thread_id=thread_id, edit=item.get("edit"),
+                                          spec_version=turn_spec_version)
+                        if item.get("addressed_to") == [HUMAN] and message.kind == "question":
+                            self._address_question(message.id)
                 self._emit("agent_turn_completed", participant=agent_id, turn=turn_id)
                 self._set_status(agent_id, "idle")
+            except asyncio.CancelledError:
+                self._emit("agent_turn_cancelled", participant=agent_id, turn=turn_id)
+                self._set_status(agent_id, "idle")
+                raise
+            except Exception as exc:
+                self._emit("agent_turn_failed", participant=agent_id, turn=turn_id,
+                           error=f"Agent turn failed ({type(exc).__name__})")
+                self._set_status(agent_id, "error", "Turn failed; retry explicitly")
 
     async def _run_role(self, role: _Role, prompt: str, on_text: Callable[[str], None]) -> str:
         parameters = inspect.signature(self.copilot.run_role).parameters

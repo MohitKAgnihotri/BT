@@ -51,4 +51,3 @@ class DocumentTests(unittest.TestCase):
         bad["end"] += 1
         with self.assertRaises(ValueError):
             validate_anchor(doc, bad)
-

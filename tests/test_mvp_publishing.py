@@ -25,11 +25,15 @@ class NativeFixture:
         self.writes = []
         self.timeout = False
         self.corrupt = False
+        self.draft_metadata = None
 
     def fetch(self, url, *, draft=True):
+        metadata = {"hasSpaceInstructions": False, "publication_state": {
+            "title": "Design", "status": "current", "spaceId": "42", "metadata": {}}}
         return ConfluenceDraft("12345", URL, self.version, self.token if draft else "",
                                self.draft_html or self.html if draft else self.html,
-                               {"hasSpaceInstructions": False})
+                               self.draft_metadata if draft and self.draft_metadata is not None
+                               else metadata)
 
     def instructions(self, draft):
         return ""
@@ -181,6 +185,48 @@ class PublishingTests(unittest.IsolatedAsyncioTestCase):
             await self.publisher.prepare(self.workspace)
         self.assertEqual([], self.native.writes)
 
+    async def test_unrelated_draft_metadata_and_missing_metadata_are_refused(self):
+        for metadata in (
+            {"hasSpaceInstructions": False, "publication_state": {
+                "title": "Another person's title", "status": "current",
+                "spaceId": "42", "metadata": {}}},
+            {"hasSpaceInstructions": False},
+        ):
+            self.native.draft_metadata = metadata
+            with self.assertRaises((PublishUnsupported, PublishConflict)):
+                await self.publisher.prepare(self.workspace)
+        self.assertEqual([], self.native.writes)
+
+    async def test_changed_space_instructions_invalidate_confirmation(self):
+        prepared = await self.publisher.prepare(self.workspace)
+        self.native.instructions = lambda draft: "New mandatory template."
+        with self.assertRaises((PublishUnsupported, PublishConflict)):
+            await self.publisher.confirm(self.workspace, prepared["preparation_id"], "human")
+        self.assertEqual([], self.native.writes)
+
+    async def test_native_draft_title_difference_blocks_publication(self):
+        def runner(args, **kwargs):
+            output = Path(args[args.index("--output-file") + 1])
+            output.write_text(HTML)
+            data = {"id": "12345", "externalUrl": URL, "type": "page",
+                    "title": "Unpublished title" if "--draft" in args else "Design",
+                    "status": "current", "spaceId": "42", "snapshotToken": "snapshot",
+                    "version": 7, "metadata": {"hasSpaceInstructions": False},
+                    "body": {"format": "html", "lossyConversion": False,
+                             "outputFile": str(output)}}
+            return subprocess.CompletedProcess(args, 0, json.dumps({"data": data}), "")
+
+        self.native.fetch = lambda url, *, draft=True: fetch_draft(
+            url, draft=draft, runner=runner)
+        workspace = Workspace(None, title="Design", markdown=MD,
+                              source=self.workspace.source, roles={})
+        bind_source(workspace, self.native.fetch(URL, draft=False))
+        workspace.edit_spec(MD.replace("Build it.", "Build safely."))
+        workspace.record_decision("accept", "Reviewed")
+        with self.assertRaises(PublishConflict):
+            await self.publisher.prepare(workspace)
+        self.assertEqual([], self.native.writes)
+
     async def test_unsupported_new_media_cannot_be_silently_flattened(self):
         self.workspace.edit_spec(MD + "\n![Architecture](https://example.com/image.png)\n")
         self.workspace.record_decision("accept", "Reviewed")
@@ -243,6 +289,7 @@ class NativePublishingAdapterTests(unittest.TestCase):
                 files.append(path)
                 path.write_text(HTML)
                 data = {"id": "12345", "externalUrl": URL, "type": "page",
+                        "title": "Design", "status": "current", "spaceId": "42",
                         "snapshotToken": "snapshot", "metadata": {"version": {"number": 7}},
                         "body": {"format": "html", "outputFile": str(path),
                                  "lossyConversion": False}}

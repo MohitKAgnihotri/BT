@@ -3,6 +3,8 @@ import {focusAnchor} from "./document.js";
 import {renderDiff} from "./history.js";
 
 const turns = new Map();
+const drafts = new Map();
+const posting = new Set();
 let refresh = () => {};
 export function configureDiscussion(callback) { refresh = callback; }
 const actor = () => sessionStorage.getItem("bt-participant") || "human";
@@ -61,7 +63,10 @@ export function renderDiscussion(state, filters) {
     nav.append(b);
   }
   const container = document.getElementById("threads");
-  const drafts = new Map([...container.querySelectorAll("textarea")].map(el => [el.name, el.value]));
+  const active = document.activeElement;
+  const focused = container.contains(active) && active.tagName === "TEXTAREA" ?
+    {name: active.name, start: active.selectionStart, end: active.selectionEnd,
+      direction: active.selectionDirection, scroll: active.scrollTop} : null;
   container.replaceChildren();
   for (const thread of state.threads.filter(predicates[filters.active])) {
     const card = node("section", undefined, "thread" + (thread.outdated ? " outdated" : ""));
@@ -109,22 +114,40 @@ export function renderDiscussion(state, filters) {
     input.name = thread.id;
     input.maxLength = 4000;
     input.value = drafts.get(thread.id) || "";
+    input.oninput = () => drafts.set(thread.id, input.value);
     input.setAttribute("aria-label", `Reply to ${label}`);
     const submit = node("button", "Reply");
-    const question = [...state.messages].reverse().find(m =>
-      m.thread_id === thread.id && m.kind === "question" && !m.answered);
+    submit.disabled = posting.has(thread.id);
     form.append(input, submit);
     form.onsubmit = async event => {
       event.preventDefault();
+      if (posting.has(thread.id)) return;
+      posting.add(thread.id);
+      submit.disabled = true;
+      const submitted = input.value;
       try {
-        await post("/api/messages", {body: input.value, thread_id: thread.id,
-          replies_to: question?.id || null});
-        input.value = "";
-        await refresh();
+        await post("/api/messages", {body: submitted, thread_id: thread.id});
+        if (drafts.get(thread.id) === submitted) {
+          drafts.delete(thread.id);
+          const current = container.querySelector(`textarea[name="${thread.id}"]`);
+          if (current) current.value = "";
+        }
       } catch (error) { showError(error.message); }
+      finally {
+        posting.delete(thread.id);
+        await refresh().catch(error => showError(error.message));
+      }
     };
     card.append(form);
     container.append(card);
+  }
+  if (focused) {
+    const input = container.querySelector(`textarea[name="${focused.name}"]`);
+    if (input) {
+      input.focus({preventScroll: true});
+      input.setSelectionRange(focused.start, focused.end, focused.direction);
+      input.scrollTop = focused.scroll;
+    }
   }
   renderTyping();
 }

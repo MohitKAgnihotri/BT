@@ -62,7 +62,17 @@ def bind_source(workspace, page):
         raise PublishConflict("Markdown and HTML import versions differ; reimport")
     workspace.source_binding = {
         "page_id": page.page_id, "url": page.source_url, "version": page.published_version,
-        "html": page.html, "markdown": workspace.spec.markdown}
+        "html": page.html, "markdown": workspace.spec.markdown,
+        "publication_state": _publication_state(page)}
+
+
+def _publication_state(page):
+    state = page.metadata.get("publication_state")
+    if not isinstance(state, dict) or any(
+            not isinstance(state.get(key), str) or not state[key]
+            for key in ("title", "status", "spaceId")):
+        raise PublishUnsupported("Complete publication metadata required; reimport the page")
+    return state
 
 
 def _operations(binding, markdown):
@@ -149,11 +159,14 @@ class Publisher:
                         workspace.spec.digest, asdict(workspace.decision)])
 
     async def _remote(self, binding):
+        if not isinstance(binding.get("publication_state"), dict):
+            raise PublishUnsupported("Legacy publication metadata missing; reimport the page")
         published = await asyncio.to_thread(self.adapter.fetch, binding["url"], draft=False)
         draft = await asyncio.to_thread(self.adapter.fetch, binding["url"], draft=True)
         for page in (published, draft):
             if (page.page_id != binding["page_id"] or page.source_url != binding["url"]
-                    or page.published_version != binding["version"]):
+                    or page.published_version != binding["version"]
+                    or _publication_state(page) != binding["publication_state"]):
                 raise PublishConflict("Remote source version changed; reimport and review")
             if [_canonical(n) for n in _nodes(page.html)] != [
                     _canonical(n) for n in _nodes(binding["html"])]:
@@ -201,6 +214,9 @@ class Publisher:
             if prepared["identity"] != self._local_identity(workspace):
                 raise PublishConflict("Workspace changed; prepare again")
             draft = await self._remote(binding)
+            instructions = await asyncio.to_thread(self.adapter.instructions, draft)
+            if instructions:
+                raise PublishConflict("Space instructions changed; publish manually in Confluence")
             if (draft.snapshot_token != prepared["draft"].snapshot_token
                     or draft.html != prepared["draft"].html
                     or prepared["digest"] != _digest(prepared["edits"])
@@ -219,6 +235,7 @@ class Publisher:
             try:
                 published = await asyncio.to_thread(self.adapter.fetch, binding["url"], draft=False)
                 if (published.page_id == binding["page_id"] and published.source_url == binding["url"]
+                        and _publication_state(published) == binding["publication_state"]
                         and published.published_version != binding["version"]
                         and [_canonical(n) for n in _nodes(published.html)] == prepared["expected"]):
                     receipt = {**receipt, "status": "verified",

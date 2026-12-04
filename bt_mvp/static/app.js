@@ -7,6 +7,7 @@ let state = null;
 let editingVersion = null;
 let events = null;
 let anchor = null;
+let pendingAnchor = null;
 let refreshSequence = 0;
 let decisionVersion = null;
 let preparation = null;
@@ -84,7 +85,7 @@ function selectionChanged() {
   try {
     const selected = selectedAnchor(state);
     if (selected) {
-      anchor = selected;
+      pendingAnchor = selected;
       el("selection-comment").hidden = false;
     }
   } catch (error) { showError(error.message); }
@@ -92,7 +93,8 @@ function selectionChanged() {
 document.addEventListener("mouseup", selectionChanged);
 document.addEventListener("keyup", selectionChanged);
 el("selection-comment").onclick = () => {
-  if (!anchor) return;
+  if (!pendingAnchor) return;
+  anchor = pendingAnchor;
   el("selected-quote").textContent = anchor.quote;
   el("selected-quote").hidden = false;
   el("clear-anchor").hidden = false;
@@ -101,6 +103,7 @@ el("selection-comment").onclick = () => {
 };
 el("clear-anchor").onclick = () => {
   anchor = null;
+  pendingAnchor = null;
   el("selected-quote").hidden = true;
   el("clear-anchor").hidden = true;
   el("selection-comment").hidden = true;

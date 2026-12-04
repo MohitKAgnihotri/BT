@@ -207,7 +207,9 @@ action. A preparation expires after five minutes and is single-use; local/source
 require a new preview. Publication uses targeted native HTML node edits, never a whole-page
 Markdown overwrite, and reads back the result. A verified receipt updates the baseline;
 an unknown outcome blocks further writes until the page is inspected and reimported.
-Timeouts are reconciled read-only, never retried automatically.
+Timeouts are reconciled read-only, never retried automatically. Published/draft metadata
+(including title, status and space) must match the import; missing metadata requires reimport.
+Space instructions are checked again at confirmation, not only during preparation.
 
 Supported changes are ordinary paragraphs, headings, lists, emphasis, links, code blocks,
 blockquotes and basic tables with an exact one-to-one native block mapping. Rich/annotated
