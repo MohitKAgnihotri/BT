@@ -46,7 +46,8 @@ class DemoAgent:
             messages = [
                 {"kind": "challenge", "section": None, "replies_to": None,
                  "body": f"Demo challenge from {role_id}: the availability question is still "
-                         "unanswered, so every reliability claim is unsupported."},
+                         "unanswered, so every reliability claim is unsupported. "
+                         "@independent-critic do you agree?"},
                 {"kind": "agreement", "section": None, "replies_to": None,
                  "body": f"Demo agreement from {role_id}: the acceptance-criteria proposal is "
                          "the right direction."},
@@ -448,6 +449,12 @@ main { flex: 1; display: grid; grid-template-columns: 42% 58%; min-height: 0; }
 .msg { padding: 6px 10px; border-top: 1px solid #eee; }
 .msg .meta { font-size: 11px; color: #666; margin-bottom: 2px; }
 .msg pre { white-space: pre-wrap; margin: 2px 0; font-family: inherit; font-size: 13px; }
+.msg code { background: #f1f5f9; padding: 0 3px; border-radius: 3px; font-size: 12px; }
+.msg code.block { display: block; padding: 6px 8px; margin: 4px 0; white-space: pre-wrap; }
+.mention { color: #2563eb; font-weight: 600; }
+.msg { border-radius: 0 8px 8px 0; }
+.thread-head { cursor: pointer; user-select: none; }
+.thread.collapsed .msg, .thread.collapsed .replybox { display: none; }
 .author-human { background: #eff6ff; }
 .kind-challenge .meta { color: #b91c1c; }
 .kind-finding .meta { color: #92400e; }
@@ -522,6 +529,23 @@ async function authedFetch(url, options) {
 }
 const H = headers();
 const esc = s => s.replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+function authorColor(author) {
+  if (author === "human") return "#2563eb";
+  let h = 0;
+  for (const c of author) h = (h * 31 + c.charCodeAt(0)) % 360;
+  return `hsl(${h}, 55%, 45%)`;
+}
+function renderMarkdown(text) {
+  let html = esc(text);
+  html = html.replace(/```([\s\S]*?)```/g, (_, code) => "<code class=\"block\">" + code + "</code>");
+  html = html.replace(/`([^`]+)`/g, "<code>$1</code>");
+  html = html.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+  html = html.replace(/\*([^*]+)\*/g, "<em>$1</em>");
+  html = html.replace(/^#{1,4} (.+)$/gm, "<strong>$1</strong>");
+  html = html.replace(/^- (.+)$/gm, "• $1");
+  html = html.replace(/(@[a-z][a-z0-9-]*)/g, "<span class=\"mention\">$1</span>");
+  return html;
+}
 let state = null;
 const liveText = {};
 
@@ -531,6 +555,8 @@ function renderParticipants() {
   for (const p of state.participants) {
     const chip = document.createElement("span");
     chip.className = "chip " + (p.kind === "human" ? "human" : p.status);
+    chip.style.borderColor = authorColor(p.id);
+    chip.style.color = p.kind === "human" ? "" : authorColor(p.id);
     chip.textContent = p.id + (p.activity ? " · " + p.activity : p.status !== "idle" ? " · " + p.status : "");
     chip.title = p.name;
     el.appendChild(chip);
@@ -555,6 +581,7 @@ function render() {
     const div = document.createElement("div");
     div.className = "thread";
     div.innerHTML = '<div class="thread-head">' + esc(t.section || "General") + " — " + esc(t.title) + "</div>";
+    div.querySelector(".thread-head").onclick = () => div.classList.toggle("collapsed");
     for (const m of state.messages.filter(m => m.thread_id === t.id)) {
       div.appendChild(renderMessage(m));
     }
@@ -575,7 +602,8 @@ function renderMessage(m) {
   d.className = "msg kind-" + m.kind + (m.author === "human" ? " author-human" : "");
   d.innerHTML = '<div class="meta">' + esc(m.author) + " · " + esc(m.kind) +
     " · spec v" + m.spec_version + " · " + esc(m.created_at.slice(11, 19)) + "</div><pre></pre>";
-  d.querySelector("pre").textContent = m.body;
+  d.querySelector("pre").innerHTML = renderMarkdown(m.body);
+  d.style.borderLeft = "3px solid " + authorColor(m.author);
   if (m.edit && m.edit_status === "pending") {
     const bar = document.createElement("div");
     bar.style.cssText = "display:flex;gap:6px;padding:4px 0";

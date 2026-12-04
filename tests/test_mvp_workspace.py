@@ -331,3 +331,25 @@ class DemoFidelityTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(summaries)
         self.assertEqual("synthesizer", summaries[0].author)
         await workspace.close()
+
+class SeamlessRoutingTests(unittest.IsolatedAsyncioTestCase):
+    async def test_agent_mentions_trigger_addressed_agent(self):
+        workspace = make_workspace()
+        workspace.start()
+        await workspace.wait_idle()
+        workspace.start_debate_round()
+        await workspace.wait_idle()
+        challenges = [m for m in workspace.messages
+                      if m.kind == "challenge" and "independent-critic" in m.mentions]
+        self.assertTrue(challenges, "demo debate should mention the critic")
+        critic_msgs = [m for m in workspace.messages if m.author == "independent-critic"]
+        mention_threads = {m.thread_id for m in challenges}
+        in_thread = [m for m in critic_msgs if m.thread_id in mention_threads]
+        self.assertTrue(in_thread, "critic should respond in the challenge thread")
+        await workspace.close()
+
+    async def test_mention_depth_is_capped(self):
+        workspace = make_workspace()
+        chain_depth = workspace._MAX_MENTION_DEPTH
+        self.assertEqual(3, chain_depth)
+        await workspace.close()
