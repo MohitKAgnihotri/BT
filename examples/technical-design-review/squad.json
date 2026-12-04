@@ -1,0 +1,89 @@
+{
+  "id": "technical-design-review",
+  "name": "Technical Design Review",
+  "version": "1.0",
+  "purpose": "Provide independent engineering review and human-owned decision support.",
+  "members": [
+    {
+      "slot_id": "coordinator",
+      "role_ref": "./roles.json#coordinator-planner",
+      "role_version": "1.0",
+      "required": true,
+      "min_participants": 1,
+      "max_participants": 1,
+      "participant_types": [
+        "agent"
+      ]
+    },
+    {
+      "slot_id": "architecture",
+      "role_ref": "./roles.json#architecture-specialist",
+      "role_version": "1.0",
+      "required": true,
+      "min_participants": 1,
+      "max_participants": 1,
+      "participant_types": [
+        "agent"
+      ]
+    },
+    {
+      "slot_id": "implementation",
+      "role_ref": "./roles.json#implementation-specialist",
+      "role_version": "1.0",
+      "required": true,
+      "min_participants": 1,
+      "max_participants": 1,
+      "participant_types": [
+        "agent"
+      ]
+    },
+    {
+      "slot_id": "risk",
+      "role_ref": "./roles.json#risk-reviewer",
+      "role_version": "1.0",
+      "required": true,
+      "min_participants": 1,
+      "max_participants": 1,
+      "participant_types": [
+        "agent"
+      ]
+    },
+    {
+      "slot_id": "critic",
+      "role_ref": "./roles.json#independent-critic",
+      "role_version": "1.0",
+      "required": true,
+      "min_participants": 1,
+      "max_participants": 1,
+      "participant_types": [
+        "agent"
+      ]
+    },
+    {
+      "slot_id": "synthesizer",
+      "role_ref": "./roles.json#synthesizer",
+      "role_version": "1.0",
+      "required": true,
+      "min_participants": 1,
+      "max_participants": 1,
+      "participant_types": [
+        "agent"
+      ]
+    }
+  ],
+  "workflow_ref": "./workflow.json",
+  "execution_defaults": {
+    "max_parallel_assignments": 4,
+    "default_timeout_seconds": 900,
+    "default_max_attempts": 2
+  },
+  "governance": {
+    "human_decision_owner_required": true,
+    "preserve_dissent": true,
+    "required_review_failure_policy": "explicit_waiver",
+    "approval_required_for_capabilities": [
+      "write_repository",
+      "modify_external_system"
+    ]
+  }
+}
