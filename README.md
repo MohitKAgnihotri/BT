@@ -36,13 +36,15 @@ BT explores a structured way to compose specialist agents around a shared task, 
 
 ## Documentation
 
-The initial design is being developed in the pull request for this proposal:
-
 - [Vision and scope](docs/vision.md)
 - [Architecture and component boundaries](docs/architecture.md)
-- [Agent framework and contracts](docs/agent-framework.md)
+- [Agent framework and role contracts](docs/agent-framework.md)
+- [Core domain contracts](docs/contracts.md)
+- [Workflow state machine](docs/workflow-state-machine.md)
 - [Roadmap](docs/roadmap.md)
 - [Architecture decision records](docs/decisions/0001-model-and-provider-neutrality.md)
+- [Core JSON Schema definitions](schemas/core-v1.schema.json)
+- [Technical design review example](examples/technical-design-review.json)
 
 These documents are proposals, not commitments to a specific implementation stack.
 
@@ -70,13 +72,19 @@ Design status vocabulary: **Proposed**, **Accepted**, **Superseded**, and **Reje
 ```
 .
 ├── README.md
-└── docs/
-    ├── vision.md
-    ├── architecture.md
-    ├── agent-framework.md
-    ├── roadmap.md
-    └── decisions/
-        └── 0001-model-and-provider-neutrality.md
+├── docs/
+│   ├── vision.md
+│   ├── architecture.md
+│   ├── agent-framework.md
+│   ├── contracts.md
+│   ├── workflow-state-machine.md
+│   ├── roadmap.md
+│   └── decisions/
+│       └── 0001-model-and-provider-neutrality.md
+├── schemas/
+│   └── core-v1.schema.json
+└── examples/
+    └── technical-design-review.json
 ```
 
 ## License
