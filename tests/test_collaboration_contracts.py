@@ -1,0 +1,101 @@
+import copy
+import unittest
+from scripts.validate_collaboration_contracts import load_schema, validate_record, validate_collaboration_graph
+
+def ident(kind, local, workspace="ws-a"):
+    return {"workspace_id": workspace, "entity_type": kind, "local_id": local}
+def ref(kind, local, entity_type=None, workspace="ws-a"):
+    return {"kind": kind, "identity": ident(entity_type or kind, local, workspace)}
+def actor(principal="alice", kind="human"):
+    return {"principal_id": principal, "actor_type": kind}
+def base(kind, local):
+    return {"identity": ident(kind, local), "schema_version": "1.0", "created_at": "2026-12-04T10:00:00Z"}
+
+class CollaborationContractTests(unittest.TestCase):
+    def setUp(self):
+        self.thread = {**base("conversation_thread", "t1"), "scope_type": "workspace",
+                       "audience": {"scope": "workspace_members"}, "created_by": actor(), "status": "open"}
+        self.comment = {**base("comment", "c1"), "thread_ref": ref("conversation_thread", "t1"),
+                        "author": actor(), "classification": "question", "body": "Clarify this?",
+                        "audience": {"scope": "workspace_members"}, "revision": 1}
+        self.grant = {**base("authority_grant", "g1"), "subject_principal_id": "alice",
+                      "capability": "constraint.activate", "scope_ref": ref("task", "task1"),
+                      "granted_by": "owner", "status": "active"}
+        self.constraint = {**base("constraint", "x1"), "scope_ref": ref("task", "task1"),
+                           "statement": "Do not change public API", "kind": "hard",
+                           "enforcement_mode": "deny", "issuer": actor(), "status": "active",
+                           "authority_grant_ref": ref("authority_grant", "g1"), "waivable": False,
+                           "effective_from": "2026-12-04T10:00:00Z"}
+
+    def test_schema_valid(self):
+        self.assertEqual("BT collaboration records v1", load_schema()["title"])
+    def test_comment_requires_author(self):
+        invalid = copy.deepcopy(self.comment); del invalid["author"]
+        self.assertTrue(validate_record("Comment", invalid))
+    def test_workspace_thread_cannot_have_task_ref(self):
+        invalid = copy.deepcopy(self.thread); invalid["scope_ref"] = ref("task", "task1")
+        self.assertTrue(validate_record("ConversationThread", invalid))
+    def test_agent_requires_binding_and_invocation(self):
+        invalid = copy.deepcopy(self.comment); invalid["author"] = actor("agent-1", "agent")
+        self.assertTrue(validate_record("Comment", invalid))
+    def test_active_constraint_requires_grant(self):
+        invalid = copy.deepcopy(self.constraint); del invalid["authority_grant_ref"]
+        self.assertTrue(validate_record("Constraint", invalid))
+    def test_hard_constraint_must_be_enforceable(self):
+        invalid = copy.deepcopy(self.constraint); invalid["enforcement_mode"] = "advisory"
+        self.assertTrue(validate_record("Constraint", invalid))
+    def test_cross_workspace_reference_rejected(self):
+        invalid = copy.deepcopy(self.comment); invalid["thread_ref"] = ref("conversation_thread", "t1", workspace="ws-b")
+        errors = validate_collaboration_graph({"ConversationThread": [self.thread], "Comment": [invalid]})
+        self.assertTrue(any("crosses workspace" in error for error in errors))
+    def test_missing_parent_rejected(self):
+        invalid = copy.deepcopy(self.comment); invalid["parent_comment_ref"] = ref("comment", "missing")
+        errors = validate_collaboration_graph({"ConversationThread": [self.thread], "Comment": [invalid]})
+        self.assertTrue(any("unresolved comment" in error for error in errors))
+    def test_grant_scope_must_match(self):
+        grant = copy.deepcopy(self.grant); grant["scope_ref"] = ref("task", "other")
+        errors = validate_collaboration_graph({"AuthorityGrant": [grant], "Constraint": [self.constraint]})
+        self.assertTrue(any("scope" in error for error in errors))
+    def test_nonwaivable_constraint_cannot_be_waived(self):
+        waiver = {**base("constraint_waiver", "w1"), "constraint_ref": ref("constraint", "x1"),
+                  "scope_ref": ref("task", "task1"), "reason": "exception", "issuer": actor(),
+                  "authority_grant_ref": ref("authority_grant", "gw"), "expires_at": "2026-12-05T10:00:00Z"}
+        grant = {**base("authority_grant", "gw"), "subject_principal_id": "alice",
+                 "capability": "constraint.waive", "scope_ref": ref("task", "task1"),
+                 "granted_by": "owner", "status": "active"}
+        errors = validate_collaboration_graph({"Constraint": [self.constraint], "ConstraintWaiver": [waiver], "AuthorityGrant": [grant]})
+        self.assertTrue(any("non-waivable" in error for error in errors))
+    def test_closed_feedback_requires_accepted_resolution(self):
+        feedback = {**base("feedback", "f1"), "origin_ref": ref("comment", "c1"),
+                    "target_ref": ref("task", "task1"), "author": actor(), "requested_change": "Fix",
+                    "recipient": {"principal_id": "dev"}, "priority": "high", "required": True,
+                    "disposition": "accepted", "work_status": "closed", "audience": {"scope": "task_participants"},
+                    "resolution_ref": ref("resolution", "r1")}
+        resolution = {**base("resolution", "r1"), "feedback_ref": ref("feedback", "f1"),
+                      "status": "proposed", "resolver": actor(), "rationale": "Done"}
+        errors = validate_collaboration_graph({"Feedback": [feedback], "Resolution": [resolution]})
+        self.assertTrue(any("accepted resolution" in error for error in errors))
+    def test_accepted_resolution_requires_evidence_and_grant(self):
+        resolution = {**base("resolution", "r1"), "feedback_ref": ref("feedback", "f1"),
+                      "status": "accepted", "resolver": actor(), "rationale": "Done", "evidence_refs": []}
+        self.assertTrue(validate_record("Resolution", resolution))
+    def test_review_release_waits_for_all_first_passes(self):
+        session = {**base("review_session", "s1"), "scope_ref": ref("task", "task1"),
+                   "reviewer_principal_ids": ["r1", "r2"], "artifact_refs": [ref("artifact", "a1")],
+                   "release_policy": "all_submitted", "status": "isolated"}
+        submission = {**base("review_submission", "rs1"), "session_ref": ref("review_session", "s1"),
+                      "reviewer_principal_id": "r1", "artifact_snapshot_refs": [ref("artifact", "a1")],
+                      "finding_refs": [], "submitted_at": "2026-12-04T10:00:00Z"}
+        grant = {**base("authority_grant", "rg"), "subject_principal_id": "chair",
+                 "capability": "review.release", "scope_ref": ref("review_session", "s1"),
+                 "granted_by": "owner", "status": "active"}
+        release = {**base("review_release", "rr"), "session_ref": ref("review_session", "s1"),
+                   "released_by": actor("chair"), "reason": "Ready", "authority_grant_ref": ref("authority_grant", "rg")}
+        errors = validate_collaboration_graph({"ReviewSession": [session], "ReviewSubmission": [submission],
+                                               "ReviewRelease": [release], "AuthorityGrant": [grant]})
+        self.assertTrue(any("have not submitted" in error for error in errors))
+    def test_unknown_collection_rejected(self):
+        self.assertTrue(validate_collaboration_graph({"Unknown": [{}]}))
+
+if __name__ == "__main__":
+    unittest.main()
