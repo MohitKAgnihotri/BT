@@ -20,13 +20,15 @@ class FakePolicy:
         self.denied_phase = None
         self.calls = []
         self.allowed = True
+        self.deny_action_after_execute = False
     def authorize_read(self, principal, resource, workspace_id, phase):
         self.calls.append((resource.reference, phase))
         allowed = self.allowed and phase != self.denied_phase
         return AuthorizationDecision(allowed, "allowed" if allowed else "revoked",
                                      "policy/1", f"decision:policy/1")
     def authorize_action(self, principal, resource, capability, now):
-        return AuthorizationDecision(self.allowed, "allowed" if self.allowed else "denied",
+        allowed = self.allowed and not self.deny_action_after_execute
+        return AuthorizationDecision(allowed, "allowed" if allowed else "denied",
                                      "policy/1", "decision:policy/1")
 
 
@@ -108,10 +110,30 @@ class RuntimeSecurityServiceTests(unittest.TestCase):
         executor = FakeExecutor()
         gateway = ToolGatewayService(FakeIdentity(), self.policy, FakeCatalog(self.resource),
             FakeInvocations(), FakeRegistry(), FakeApprovals(), executor, self.audit)
-        result = gateway.execute("bad", {}, {})
+        args = {"path": "a"}
+        request = {"id":"req-1", "workflow_run_id":"run-1", "invocation_id":"inv-1",
+            "principal_ref":"alice", "capability":"artifact.read", "tool_id":"repo", "action":"read",
+            "target":"doc-1", "arguments_digest":canonical_digest(args),
+            "requested_at":datetime.now(timezone.utc).isoformat()}
+        result = gateway.execute("bad", request, args)
         self.assertEqual("denied", result["decision"])
         self.assertEqual([], executor.calls)
 
+    def test_tool_result_is_withheld_when_capability_is_revoked_during_execution(self):
+        class RevokingExecutor:
+            def execute(inner, definition, arguments, idempotency_key=None):
+                self.policy.deny_action_after_execute = True
+                return {"private": "result"}
+        gateway = ToolGatewayService(FakeIdentity(), self.policy, FakeCatalog(self.resource),
+            FakeInvocations(), FakeRegistry(), FakeApprovals(), RevokingExecutor(), self.audit)
+        args = {"path": "a"}
+        request = {"id":"req-2", "workflow_run_id":"run-1", "invocation_id":"inv-1",
+            "principal_ref":"alice", "capability":"artifact.read", "tool_id":"repo", "action":"read",
+            "target":"doc-1", "arguments_digest":canonical_digest(args),
+            "requested_at":datetime.now(timezone.utc).isoformat()}
+        result = gateway.execute("valid", request, args)
+        self.assertEqual("action_revoked_before_result_delivery", result["reason"])
+        self.assertNotIn("result", result)
     def test_tool_gateway_checks_request_digest_and_invocation_binding(self):
         executor = FakeExecutor()
         gateway = ToolGatewayService(FakeIdentity(), self.policy, FakeCatalog(self.resource),
