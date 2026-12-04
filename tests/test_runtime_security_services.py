@@ -223,6 +223,10 @@ class RuntimeSecurityServiceTests(unittest.TestCase):
         denied = [event for event in self.audit.events if event["decision"] == "denied"]
         self.assertEqual("not_started", denied[-1]["tool_execution"])
 
+    def test_canonical_digest_rejects_non_finite_numbers(self):
+        with self.assertRaises(ValueError):
+            canonical_digest({"x": float("nan")})
+
 
 if __name__ == "__main__":
     unittest.main()
