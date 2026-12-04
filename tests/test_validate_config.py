@@ -47,6 +47,11 @@ class SemanticValidationTests(unittest.TestCase):
         self.workflow["stages"][4]["human_checkpoint"]["required"] = False
         self.assertTrue(any("CFG-012" in e for e in self.errors()))
 
+    def test_assignment_dependency_cycle_is_rejected(self):
+        self.task["assignments"][0]["depends_on"] = ["assignment:implementation"]
+        self.task["assignments"][1]["depends_on"] = ["assignment:architecture"]
+        self.assertTrue(any("CFG-006" in e for e in self.errors()))
+
     def test_stale_assignment_role_is_rejected(self):
         self.task["assignments"][0]["role_id"] = "domain-specialist-architecture"
         self.assertTrue(any("CFG-002" in e for e in self.errors()))
