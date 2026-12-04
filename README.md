@@ -73,6 +73,7 @@ Engineering decisions often require several kinds of expertise, evidence from di
 - [Collaboration authority and visibility decisions](docs/collaboration-feedback-authority-visibility.md)
 - [Collaboration record schema](schemas/collaboration-v1.schema.json)
 - [Collaboration semantic validator](scripts/validate_collaboration_contracts.py)
+- [Adversarial contract review](docs/collaboration-contract-review.md)
 
 ### Schemas and examples
 - [Core contracts](schemas/core-v1.schema.json)
