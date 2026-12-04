@@ -61,12 +61,13 @@ class CollaborationContractTests(unittest.TestCase):
         self.assertTrue(any("audience is too broad" in error for error in errors))
     def test_external_reference_can_be_checked_against_domain_index(self):
         comment = copy.deepcopy(self.comment)
+        comment["target_ref"] = ref("task", "task1")
         missing = validate_collaboration_graph({"ConversationThread": [self.thread], "Comment": [comment]},
                                                known_references=set())
         present = validate_collaboration_graph({"ConversationThread": [self.thread], "Comment": [comment]},
-                                               known_references={("ws-a", "conversation_thread", "t1")})
-        self.assertTrue(any("unresolved conversation_thread" in error for error in missing))
-        self.assertFalse(any("unresolved conversation_thread" in error for error in present))
+                                               known_references={("ws-a", "task", "task1")})
+        self.assertTrue(any("unresolved task" in error for error in missing))
+        self.assertFalse(any("unresolved task" in error for error in present))
     def test_missing_parent_rejected(self):
         invalid = copy.deepcopy(self.comment); invalid["parent_comment_ref"] = ref("comment", "missing")
         errors = validate_collaboration_graph({"ConversationThread": [self.thread], "Comment": [invalid]})
