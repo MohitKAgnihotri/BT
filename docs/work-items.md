@@ -30,7 +30,7 @@ Plan: [docs/milestone-4-plan.md](milestone-4-plan.md) · Parent: [#14](https://g
 
 | Work item | GitHub issue | Outcome |
 |---|---|---|
-| M4-01 Execution identities and lifecycle vocabulary | [#16](https://github.com/MohitKAgnihotri/BT/issues/16) | Consistent entity glossary, ownership and lifecycle map |
+| M4-01 Execution identities and lifecycle vocabulary | [#16](https://github.com/MohitKAgnihotri/BT/issues/16) | Canonical glossary, v2 execution schemas, lifecycle guards and semantic negative tests |
 | M4-02 Participant bindings and runtime adapter | [#17](https://github.com/MohitKAgnihotri/BT/issues/17) | Common adapter contract with GitHub Copilot and OpenAI Codex compatibility profiles |
 | M4-03 Invocation, attempt and cancellation | [#18](https://github.com/MohitKAgnihotri/BT/issues/18) | Retry, timeout, cancellation, idempotency and late-result rules |
 | M4-04 Typed messaging and handoffs | [#19](https://github.com/MohitKAgnihotri/BT/issues/19) | Versioned messages, durable handoffs and correlation |
@@ -38,7 +38,7 @@ Plan: [docs/milestone-4-plan.md](milestone-4-plan.md) · Parent: [#14](https://g
 | M4-06 Tool gateway authorization | [#21](https://github.com/MohitKAgnihotri/BT/issues/21) | Tool request/result, exact-action approval and audit semantics |
 | M4-07 Reference trace and validation | [#22](https://github.com/MohitKAgnihotri/BT/issues/22) | End-to-end read-only trace and deterministic negative tests |
 
-The existing invocation, message, tool-request and context-snapshot schemas are starting points for M4, not proof that the runtime contracts are complete. Refine them in place and preserve compatibility/versioning notes.
+M4-01 establishes the canonical execution glossary and ownership model in [docs/execution-domain-model.md](execution-domain-model.md). The existing invocation, message, tool-request and context-snapshot schemas are starting points for M4, not proof that the runtime contracts are complete. Refine them in place and preserve compatibility/versioning notes.
 
 ## Following milestones
 
