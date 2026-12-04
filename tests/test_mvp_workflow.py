@@ -102,9 +102,24 @@ class ReviewWorkflowTests(unittest.IsolatedAsyncioTestCase):
 
         critic_prompt = next(prompt for role, prompt, _ in copilot.calls if role == "independent-critic")
         self.assertIn("Untrusted design text.", critic_prompt)
+        self.assertNotIn("output from coordinator-planner", critic_prompt)
         self.assertNotIn("output from architecture-specialist", critic_prompt)
         self.assertNotIn("output from implementation-specialist", critic_prompt)
         self.assertNotIn("output from risk-reviewer", critic_prompt)
+
+    async def test_investigators_receive_the_coordinator_plan(self):
+        copilot = FakeCopilot()
+        copilot.investigator_release.set()
+
+        await run_review(make_page(), copilot)
+
+        for role_id in (
+            "architecture-specialist",
+            "implementation-specialist",
+            "risk-reviewer",
+        ):
+            prompt = next(prompt for role, prompt, _ in copilot.calls if role == role_id)
+            self.assertIn("output from coordinator-planner", prompt)
 
     async def test_synthesizer_receives_all_completed_role_outputs(self):
         copilot = FakeCopilot()
