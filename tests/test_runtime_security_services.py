@@ -1,0 +1,128 @@
+import unittest
+from datetime import datetime, timezone
+
+from bt_runtime.security.ports import (
+    AuthenticatedPrincipal, AuthorizationDecision, InvocationBinding, ResourceDescriptor,
+    ToolDefinition,
+)
+from bt_runtime.security.services import ContextService, ToolGatewayService, canonical_digest
+
+
+class FakeIdentity:
+    def authenticate(self, credential):
+        if credential != "valid":
+            raise PermissionError("invalid credential")
+        return AuthenticatedPrincipal("alice", "human")
+
+
+class FakePolicy:
+    def __init__(self):
+        self.denied_phase = None
+        self.calls = []
+        self.allowed = True
+    def authorize_read(self, principal, resource, workspace_id, phase):
+        self.calls.append((resource.reference, phase))
+        allowed = self.allowed and phase != self.denied_phase
+        return AuthorizationDecision(allowed, "allowed" if allowed else "revoked",
+                                     "policy/1", f"decision:policy/1")
+    def authorize_action(self, principal, resource, capability, now):
+        return AuthorizationDecision(self.allowed, "allowed" if self.allowed else "denied",
+                                     "policy/1", "decision:policy/1")
+
+
+class FakeCatalog:
+    def __init__(self, resource): self.resource = resource
+    def describe(self, reference): return self.resource if reference == self.resource.reference else None
+
+
+class FakeSource:
+    def __init__(self): self.calls = []
+    def read(self, resource): self.calls.append(resource.reference); return {"safe": True}
+
+
+class FakeSnapshots:
+    def __init__(self): self.items = {}
+    def put_if_absent(self, snapshot):
+        if snapshot["id"] in self.items: raise ValueError("snapshot already exists")
+        self.items[snapshot["id"]] = dict(snapshot)
+
+
+class FakeAudit:
+    def __init__(self): self.events = []
+    def append(self, event): self.events.append(dict(event))
+
+
+class FakeInvocations:
+    def get_binding(self, invocation_id):
+        if invocation_id != "inv-1": return None
+        return InvocationBinding("inv-1", "alice", "run-1", "ws-1", "task-1", "active")
+
+
+class FakeRegistry:
+    def resolve(self, tool_id, action):
+        return ToolDefinition("repo", "read", "artifact.read") if (tool_id, action) == ("repo", "read") else None
+
+
+class FakeApprovals:
+    def validate_and_consume(self, approval_ref, expected, now): return False
+
+
+class FakeExecutor:
+    def __init__(self): self.calls = []
+    def execute(self, definition, arguments, idempotency_key=None):
+        self.calls.append((definition, arguments)); return {"ok": True}
+
+
+class RuntimeSecurityServiceTests(unittest.TestCase):
+    def setUp(self):
+        self.resource = ResourceDescriptor("doc-1", "ws-1", "task-1", "v1", "internal", "trusted")
+        self.policy, self.source, self.audit = FakePolicy(), FakeSource(), FakeAudit()
+
+    def context_service(self):
+        return ContextService(FakeIdentity(), self.policy, FakeCatalog(self.resource), self.source,
+                              FakeSnapshots(), self.audit)
+
+    def test_context_authorizes_before_fetch_and_before_delivery(self):
+        snapshot = self.context_service().assemble("valid", ["doc-1"], "ws-1", "snap-1")
+        self.assertEqual(["doc-1"], self.source.calls)
+        self.assertEqual([("doc-1", "before_retrieval"), ("doc-1", "before_delivery")], self.policy.calls)
+        self.assertEqual(64, len(snapshot["digest"]))
+
+    def test_context_denial_before_retrieval_does_not_fetch(self):
+        self.policy.denied_phase = "before_retrieval"
+        self.context_service().assemble("valid", ["doc-1"], "ws-1", "snap-1")
+        self.assertEqual([], self.source.calls)
+
+    def test_context_revocation_before_delivery_drops_content(self):
+        self.policy.denied_phase = "before_delivery"
+        snapshot = self.context_service().assemble("valid", ["doc-1"], "ws-1", "snap-1")
+        self.assertEqual([], snapshot["items"])
+        self.assertEqual(["doc-1"], self.source.calls)
+
+    def test_snapshot_id_cannot_be_overwritten(self):
+        service = self.context_service()
+        service.assemble("valid", ["doc-1"], "ws-1", "snap-1")
+        with self.assertRaises(ValueError): service.assemble("valid", ["doc-1"], "ws-1", "snap-1")
+
+    def test_tool_request_denies_without_identity_and_never_executes(self):
+        executor = FakeExecutor()
+        gateway = ToolGatewayService(FakeIdentity(), self.policy, FakeCatalog(self.resource),
+            FakeInvocations(), FakeRegistry(), FakeApprovals(), executor, self.audit)
+        result = gateway.execute("bad", {}, {})
+        self.assertEqual("denied", result["decision"])
+        self.assertEqual([], executor.calls)
+
+    def test_tool_gateway_checks_request_digest_and_invocation_binding(self):
+        executor = FakeExecutor()
+        gateway = ToolGatewayService(FakeIdentity(), self.policy, FakeCatalog(self.resource),
+            FakeInvocations(), FakeRegistry(), FakeApprovals(), executor, self.audit)
+        request = {"id":"req-1", "workflow_run_id":"run-1", "invocation_id":"inv-1",
+            "principal_ref":"alice", "capability":"artifact.read", "tool_id":"repo", "action":"read",
+            "target":"doc-1", "arguments_digest":canonical_digest({"path":"a"}),
+            "requested_at":datetime.now(timezone.utc).isoformat()}
+        result = gateway.execute("valid", request, {"path":"tampered"})
+        self.assertEqual("arguments_digest_mismatch", result["reason"])
+        self.assertEqual([], executor.calls)
+
+
+if __name__ == "__main__": unittest.main()
