@@ -265,8 +265,10 @@ class Workspace:
                 if os.name == "nt":
                     import subprocess
                     try:
+                        icacls = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"),
+                                              "System32", "icacls.exe")
                         subprocess.run(
-                            ["icacls", tmp, "/inheritance:r", "/grant:r",
+                            [icacls, tmp, "/inheritance:r", "/grant:r",
                              f"{os.getlogin()}:F"],
                             check=False, capture_output=True, timeout=10)
                     except (OSError, subprocess.SubprocessError):
