@@ -36,6 +36,12 @@ def render_report(result: ReviewResult) -> str:
         f"- URL: {_escape_markdown(page.source_url)}",
         f"- Retrieved at: {page.retrieved_at.isoformat()}",
         "",
+        "## Review metadata",
+        "",
+        f"- Agent: {_escape_markdown(result.agent_name or 'unknown')} "
+        f"(version {_escape_markdown(result.agent_version or 'unknown')})",
+        "- Role prompt digests below are SHA-256 of the exact prompt text sent to the agent.",
+        "",
         "## Role outputs",
     ]
     for role in result.roles:
@@ -43,6 +49,8 @@ def render_report(result: ReviewResult) -> str:
             [
                 "",
                 f"### {_escape_markdown(role.role_id)} (version {_escape_markdown(role.role_version)})",
+                "",
+                f"Prompt digest: `{role.prompt_digest}`",
                 "",
                 _inert_output(role.output.text.strip()),
             ]
@@ -54,6 +62,8 @@ def render_report(result: ReviewResult) -> str:
             "",
             f"### {_escape_markdown(result.synthesis.role_id)} "
             f"(version {_escape_markdown(result.synthesis.role_version)})",
+            "",
+            f"Prompt digest: `{result.synthesis.prompt_digest}`",
             "",
             _inert_output(result.synthesis.output.text.strip()),
             "",

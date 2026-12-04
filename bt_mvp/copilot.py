@@ -36,6 +36,8 @@ class CopilotAcpClient(Client):
         self._connection: Any = None
         self._process: Any = None
         self._session_text: dict[str, list[str]] = {}
+        self.agent_name: str | None = None
+        self.agent_version: str | None = None
 
     async def __aenter__(self) -> "CopilotAcpClient":
         self._exit_stack = AsyncExitStack()
@@ -57,7 +59,7 @@ class CopilotAcpClient(Client):
                 ),
                 timeout=_INITIALIZATION_TIMEOUT_SECONDS,
             )
-            await asyncio.wait_for(
+            initialize_response = await asyncio.wait_for(
                 self._connection.initialize(
                     protocol_version=PROTOCOL_VERSION,
                     client_info=Implementation(name="BT local MVP", version="0.1.0"),
@@ -67,6 +69,10 @@ class CopilotAcpClient(Client):
                 ),
                 timeout=_INITIALIZATION_TIMEOUT_SECONDS,
             )
+            agent_info = getattr(initialize_response, "agent_info", None)
+            if agent_info is not None:
+                self.agent_name = getattr(agent_info, "name", None)
+                self.agent_version = getattr(agent_info, "version", None)
             initialized = True
         except asyncio.TimeoutError as exc:
             raise CopilotError("Copilot CLI initialization timed out") from exc

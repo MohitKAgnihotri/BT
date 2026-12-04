@@ -1,5 +1,6 @@
 import asyncio
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+import hashlib
 import json
 from pathlib import Path
 from typing import Any
@@ -34,6 +35,11 @@ class RoleResult:
     role_id: str
     role_version: str
     output: CopilotReply
+    prompt_digest: str = ""
+
+
+def _digest(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
 @dataclass(frozen=True)
@@ -41,6 +47,8 @@ class ReviewResult:
     page: ConfluencePage
     roles: list[RoleResult]
     synthesis: RoleResult
+    agent_name: str | None = None
+    agent_version: str | None = None
 
 
 @dataclass(frozen=True)
@@ -238,7 +246,7 @@ async def _run_role(
     timeout_seconds: int,
 ) -> RoleResult:
     output = await copilot.run_role(role.role_id, prompt, timeout_seconds=timeout_seconds)
-    return RoleResult(role.role_id, role.role_version, output)
+    return RoleResult(role.role_id, role.role_version, output, _digest(prompt))
 
 
 async def run_review(page: ConfluencePage, copilot: CopilotAcpClient) -> ReviewResult:
@@ -327,4 +335,10 @@ async def _run_review_stages(
         _synthesis_prompt(synthesis_role, completed_roles),
         synthesis_stage.timeout_seconds,
     )
-    return ReviewResult(page, completed_roles, synthesis_result)
+    return ReviewResult(
+        page,
+        completed_roles,
+        synthesis_result,
+        getattr(copilot, "agent_name", None),
+        getattr(copilot, "agent_version", None),
+    )

@@ -79,6 +79,21 @@ class ReviewReportTests(unittest.TestCase):
 
         self.assertIn(f"````\n{malicious_output.strip()}\n````", report)
 
+    def test_report_includes_agent_identity_and_prompt_digests(self):
+        from bt_mvp.copilot import CopilotReply
+
+        page = make_page()
+        role = RoleResult("architecture-specialist", "1.0", CopilotReply("output", "end_turn"), "a" * 64)
+        synthesis = RoleResult("synthesizer", "1.0", CopilotReply("summary", "end_turn"), "b" * 64)
+        result = ReviewResult(page, [role], synthesis, "copilot", "1.0.120")
+
+        report = render_report(result)
+
+        self.assertIn("copilot", report)
+        self.assertIn("1.0.120", report)
+        self.assertIn("Prompt digest: `" + "a" * 64 + "`", report)
+        self.assertIn("Prompt digest: `" + "b" * 64 + "`", report)
+
 
 if __name__ == "__main__":
     unittest.main()
