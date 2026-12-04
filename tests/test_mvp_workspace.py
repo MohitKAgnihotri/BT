@@ -286,3 +286,31 @@ class PersistenceTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(props)
         self.assertEqual("pending", props[0].edit_status)
         os.unlink(path)
+
+class PersistHardeningTests(unittest.IsolatedAsyncioTestCase):
+    async def test_store_file_is_private(self):
+        import tempfile, os, stat
+        workspace = make_workspace()
+        path = tempfile.mktemp(suffix=".json")
+        workspace.store_path = path
+        workspace.post_human_message("hello")
+        mode = stat.S_IMODE(os.stat(path).st_mode)
+        self.assertEqual(0o600, mode)
+        self.assertFalse(os.path.exists(path + ".tmp"))
+        await workspace.close()
+        os.unlink(path)
+
+    async def test_unwritable_store_raises_before_publishing(self):
+        import tempfile, os
+        workspace = make_workspace()
+        path = tempfile.mktemp(suffix=".json")
+        workspace.store_path = path
+        workspace.post_human_message("first")
+        os.unlink(path)
+        os.mkdir(path)  # os.replace onto a directory fails
+        queue = workspace.subscribe()
+        with self.assertRaises(OSError):
+            workspace.post_human_message("second")
+        self.assertTrue(queue.empty(), "subscriber must not see events whose persist failed")
+        await workspace.close()
+        os.rmdir(path)

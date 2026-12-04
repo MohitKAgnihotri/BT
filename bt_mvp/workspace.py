@@ -239,25 +239,35 @@ class Workspace:
 
     def _emit(self, event_type: str, **payload: Any) -> None:
         event = {"seq": len(self.events) + 1, "type": event_type, "at": _now(), **payload}
+        if event_type in self._PERSISTED_EVENTS and self.store_path is not None:
+            self._persist()
         self.events.append(event)
         for queue in list(self._subscribers):
             queue.put_nowait(event)
-        if event_type in self._PERSISTED_EVENTS and self.store_path is not None:
-            self._persist()
 
     store_path: str | None = None
 
     def _persist(self) -> None:
         import os
+        import tempfile
         data = self.snapshot()
         markdown_by_version = {v.version: v.markdown for v in self.specs}
         for entry in data["spec_versions"]:
             entry["markdown"] = markdown_by_version.get(entry["version"], "")
-        data["event_count"] = len(self.events)
-        tmp = self.store_path + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as handle:
-            json.dump(data, handle, ensure_ascii=False)
-        os.replace(tmp, self.store_path)
+        data["event_count"] = len(self.events) + 1
+        directory = os.path.dirname(os.path.abspath(self.store_path))
+        fd, tmp = tempfile.mkstemp(dir=directory, prefix=".bt-workspace-", suffix=".tmp")
+        try:
+            os.fchmod(fd, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                json.dump(data, handle, ensure_ascii=False)
+            os.replace(tmp, self.store_path)
+        except BaseException:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+            raise
 
     @classmethod
     def restore(cls, copilot: Any, path: str, **kwargs: Any) -> "Workspace":

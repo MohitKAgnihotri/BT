@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import re
 from typing import Any
 
@@ -243,6 +244,7 @@ def main(argv: list[str] | None = None) -> int:
                         help="persist the workspace to this JSON file and restore it on startup")
     args = parser.parse_args(argv)
 
+    restoring = bool(args.store and os.path.exists(args.store))
     markdown, title, source = "", "Untitled spec", {}
     if args.page_url:
         try:
@@ -277,9 +279,23 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         title = args.spec
         source = {"file": args.spec}
-    else:
+    elif not restoring:
         print("Provide --spec or --page-url.")
         return 1
+
+    def acquire_store_lock():
+        if not args.store:
+            return None
+        import fcntl
+        lock_path = args.store + ".lock"
+        handle = open(lock_path, "w")
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            handle.close()
+            print(f"Another workspace instance holds {lock_path}; refusing to share the store.")
+            return "busy"
+        return handle
 
     async def run() -> None:
         if args.demo:
@@ -289,11 +305,20 @@ def main(argv: list[str] | None = None) -> int:
             copilot = CopilotAcpClient()
             await copilot.__aenter__()
         try:
-            import os
-            if args.store and os.path.exists(args.store):
+            if restoring:
                 workspace = Workspace.restore(copilot, args.store)
                 print(f"Restored workspace: spec v{workspace.spec.version}, "
                       f"{len(workspace.messages)} messages")
+                if not args.demo and not args.yes:
+                    if not sys.stdin.isatty():
+                        print("Restored content is sent to the agent backend; use --yes or an "
+                              "interactive terminal to confirm.")
+                        return 1
+                    print("The restored spec and discussion will be sent to the agent backend "
+                          "under your account policy.")
+                    if input("Type y to continue: ") != "y":
+                        print("Not confirmed; exiting.")
+                        return 1
             else:
                 workspace = create_workspace(markdown, title=title, source=source, copilot=copilot)
             if args.store:
@@ -301,7 +326,8 @@ def main(argv: list[str] | None = None) -> int:
             runner = await serve(workspace, "127.0.0.1", args.port)
             print(f"Workspace running at http://127.0.0.1:{args.port}/ (Ctrl-C to stop)")
             loop = asyncio.get_running_loop()
-            loop.call_soon(workspace.start)
+            if not workspace.messages:
+                loop.call_soon(workspace.start)
             try:
                 await asyncio.Event().wait()
             finally:
@@ -311,10 +337,16 @@ def main(argv: list[str] | None = None) -> int:
             if not args.demo:
                 await copilot.__aexit__(None, None, None)
 
+    lock = acquire_store_lock()
+    if lock == "busy":
+        return 1
     try:
         asyncio.run(run())
     except KeyboardInterrupt:
         return 0
+    finally:
+        if lock not in (None, "busy"):
+            lock.close()
     return 0
 
 
