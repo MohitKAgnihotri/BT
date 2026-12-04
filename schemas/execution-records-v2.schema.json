@@ -269,7 +269,6 @@
         "task_ref",
         "task_iteration_ref",
         "decision_owner",
-        "outcome",
         "record_status",
         "rationale",
         "artifact_refs",
@@ -299,6 +298,7 @@
         },
         "record_status": {
           "enum": [
+            "pending",
             "recorded",
             "superseded",
             "withdrawn"
@@ -320,7 +320,49 @@
         "supersedes_ref": {
           "$ref": "#/$defs/Reference"
         }
-      }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "record_status": {
+                "const": "pending"
+              }
+            },
+            "required": [
+              "record_status"
+            ]
+          },
+          "then": {
+            "not": {
+              "required": [
+                "outcome"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "record_status": {
+                "enum": [
+                  "recorded",
+                  "superseded",
+                  "withdrawn"
+                ]
+              }
+            },
+            "required": [
+              "record_status"
+            ]
+          },
+          "then": {
+            "required": [
+              "outcome"
+            ]
+          }
+        }
+      ]
     },
     "WorkflowEventV2": {
       "type": "object",
