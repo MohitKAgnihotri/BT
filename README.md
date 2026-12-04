@@ -60,7 +60,7 @@ Engineering decisions often require several kinds of expertise, evidence from di
 - [Role definition](schemas/role-v1.schema.json)
 - [Role catalogue](schemas/role-catalog-v1.schema.json)
 - [Squad definition](schemas/squad-v1.schema.json)
-- [Workflow definition](schemas/workflow-v1.schema.json)
+- [Workflow definition](schemas/workflow-v1.schema.json)\n- [Invocation record](schemas/invocation-v1.schema.json)\n- [Message envelope](schemas/message-v1.schema.json)\n- [Tool request](schemas/tool-request-v1.schema.json)\n- [Context snapshot](schemas/context-snapshot-v1.schema.json)
 - [Technical design review configuration](examples/technical-design-review/)
 
 These documents and schemas are proposed design baselines, not yet production compatibility promises.
