@@ -77,3 +77,15 @@ Issue numbers will be assigned when these work items are accepted and created in
 
 Keep design proposals separate from accepted decisions. Every implementation item must reference the contract or ADR it implements. Prefer small reviewable pull requests with executable validation over large speculative frameworks.
 
+
+## Milestone 4 runtime integration — Issue #27
+
+| Slice | Status | Deliverable |
+|---|---|---|
+| M4-R0 Production ports and orchestration | In review via PR | Provider-neutral identity, policy, resource, context, invocation, tool, approval and audit ports; M4-05/M4-06 orchestration services |
+| M4-R1 Authoritative identity and policy providers | Not started | Real authentication, membership, assignment, review, target ACL and grant authority |
+| M4-R2 M4-05 production providers | Not started | Real resource catalog, source reader, immutable snapshot store and cross-read-path integration |
+| M4-R3 M4-06 production providers | Not started | Real invocation store, registry, atomic approval consumption and isolated tool executor |
+| M4-R4 Audit and resilience | Not started | Durable audit, revocation consistency, concurrency, failure injection and threat-model evidence |
+
+The M4-R0 code is orchestration over explicit ports, not a deployed security system. The reference adapters remain test fixtures. Provider selection and persistence technology remain open pending ADRs.
