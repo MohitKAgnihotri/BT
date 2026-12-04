@@ -111,6 +111,15 @@ def validate_collaboration_graph(records: dict[str, list[dict[str, Any]]],
                     expected = {"task": "task", "workflow_run": "workflow_run",
                                 "assignment": "assignment", "artifact": "artifact"}[scope]
                     resolve(scope_ref, expected, owner, workspace)
+                allowed_audiences = {
+                    "workspace": {"workspace_members"},
+                    "task": {"task_participants", "explicit_principals", "review_group"},
+                    "workflow_run": {"run_participants", "task_participants", "explicit_principals", "review_group"},
+                    "assignment": {"run_participants", "explicit_principals", "review_group"},
+                    "artifact": {"task_participants", "run_participants", "explicit_principals", "review_group"},
+                }
+                if record["audience"]["scope"] not in allowed_audiences[scope]:
+                    errors.append(f"{owner}: audience is too broad or incompatible with scope")
             elif collection == "Comment":
                 thread = resolve(record["thread_ref"], "conversation_thread", owner, workspace)
                 parent = resolve(record.get("parent_comment_ref"), "comment", owner, workspace)
@@ -152,7 +161,7 @@ def validate_collaboration_graph(records: dict[str, list[dict[str, Any]]],
                     resolve(record["issuer"]["invocation_ref"], "invocation", owner, workspace)
                 if record["status"] == "active":
                     if record["activated_by"]["actor_type"] != "human":
-                        errors.append(f"{owner}: only a human authority may activate a hard constraint")
+                        errors.append(f"{owner}: only a human authority may activate a constraint")
                     require_grant(record.get("authority_grant_ref"), "constraint.activate",
                                   record["activated_by"]["principal_id"], record["scope_ref"], owner, workspace)
                 if record["status"] in {"revoked", "superseded"}:
