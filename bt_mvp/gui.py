@@ -239,6 +239,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--page-url", help="canonical HTTPS Confluence page URL to import")
     parser.add_argument("--yes", action="store_true",
                         help="confirm sending the page content to the agent backend")
+    parser.add_argument("--store",
+                        help="persist the workspace to this JSON file and restore it on startup")
     args = parser.parse_args(argv)
 
     markdown, title, source = "", "Untitled spec", {}
@@ -287,7 +289,15 @@ def main(argv: list[str] | None = None) -> int:
             copilot = CopilotAcpClient()
             await copilot.__aenter__()
         try:
-            workspace = create_workspace(markdown, title=title, source=source, copilot=copilot)
+            import os
+            if args.store and os.path.exists(args.store):
+                workspace = Workspace.restore(copilot, args.store)
+                print(f"Restored workspace: spec v{workspace.spec.version}, "
+                      f"{len(workspace.messages)} messages")
+            else:
+                workspace = create_workspace(markdown, title=title, source=source, copilot=copilot)
+            if args.store:
+                workspace.store_path = args.store
             runner = await serve(workspace, "127.0.0.1", args.port)
             print(f"Workspace running at http://127.0.0.1:{args.port}/ (Ctrl-C to stop)")
             loop = asyncio.get_running_loop()

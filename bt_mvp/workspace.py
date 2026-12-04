@@ -234,11 +234,66 @@ class Workspace:
         if queue in self._subscribers:
             self._subscribers.remove(queue)
 
+    _PERSISTED_EVENTS = {"message_posted", "thread_opened", "spec_updated",
+                         "decision_recorded", "edit_resolved"}
+
     def _emit(self, event_type: str, **payload: Any) -> None:
         event = {"seq": len(self.events) + 1, "type": event_type, "at": _now(), **payload}
         self.events.append(event)
         for queue in list(self._subscribers):
             queue.put_nowait(event)
+        if event_type in self._PERSISTED_EVENTS and self.store_path is not None:
+            self._persist()
+
+    store_path: str | None = None
+
+    def _persist(self) -> None:
+        import os
+        data = self.snapshot()
+        markdown_by_version = {v.version: v.markdown for v in self.specs}
+        for entry in data["spec_versions"]:
+            entry["markdown"] = markdown_by_version.get(entry["version"], "")
+        data["event_count"] = len(self.events)
+        tmp = self.store_path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as handle:
+            json.dump(data, handle, ensure_ascii=False)
+        os.replace(tmp, self.store_path)
+
+    @classmethod
+    def restore(cls, copilot: Any, path: str, **kwargs: Any) -> "Workspace":
+        """Rebuild a workspace from its persisted snapshot.
+
+        Turn-level state (queues, in-flight turns, participant status) is not
+        restored: agents come back idle and the human can restart the rounds.
+        """
+        with open(path, encoding="utf-8") as handle:
+            data = json.load(handle)
+        workspace = cls(copilot, title=data["title"],
+                        markdown=data["spec"]["markdown"], source=data.get("source", {}), **kwargs)
+        workspace.id = data.get("id", workspace.id)
+        workspace.created_at = data.get("created_at", workspace.created_at)
+        workspace.specs = [SpecVersion(v["version"], v.get("markdown", ""),
+                                       v["author"], v["created_at"], v.get("note", ""))
+                           for v in data.get("spec_versions", [])]
+        if not workspace.specs:
+            workspace.specs = [SpecVersion(1, data["spec"]["markdown"], "import",
+                                           workspace.created_at, "Restored")]
+        workspace.threads = {t["id"]: Thread(t["id"], t["section"], t["title"], t["opened_by"],
+                                             t["created_at"], t.get("status", "open"))
+                             for t in data.get("threads", [])}
+        workspace.messages = [
+            Message(m["id"], m["thread_id"], m["author"], m["kind"], m["body"], m["section"],
+                    m["replies_to"], m["spec_version"], m["created_at"],
+                    m.get("mentions", []), m.get("edit"), m.get("edit_status"))
+            for m in data.get("messages", [])
+        ]
+        if data.get("decision"):
+            d = data["decision"]
+            workspace.decision = Decision(d["outcome"], d["rationale"], d["decided_by"],
+                                          d["spec_version"], d["created_at"])
+        workspace.events = [{"seq": i + 1, "type": "restored", "at": workspace.created_at}
+                            for i in range(data.get("event_count", 0))]
+        return workspace
 
     def _set_status(self, participant_id: str, status: str, activity: str = "") -> None:
         participant = self.participants[participant_id]

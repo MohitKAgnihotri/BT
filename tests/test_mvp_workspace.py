@@ -259,3 +259,30 @@ class StaleEditTests(unittest.IsolatedAsyncioTestCase):
         report = render_workspace_report(workspace)
         self.assertIn("edit rejected", report)
         await workspace.close()
+
+class PersistenceTests(unittest.IsolatedAsyncioTestCase):
+    async def test_roundtrip_preserves_spec_threads_messages_and_decision(self):
+        import tempfile, os
+        workspace = make_workspace()
+        path = tempfile.mktemp(suffix=".json")
+        workspace.store_path = path
+        workspace.start()
+        await workspace.wait_idle()
+        workspace.edit_spec(SPEC + "\nv2 text\n")
+        await workspace.wait_idle()
+        workspace.record_decision("accept", "ship it")
+        await workspace.close()
+
+        self.assertTrue(os.path.exists(path))
+        restored = Workspace.restore(DemoAgent(delay=0.02), path)
+        self.assertEqual(workspace.spec.version, restored.spec.version)
+        self.assertEqual(workspace.spec.markdown, restored.spec.markdown)
+        self.assertEqual(len(workspace.messages), len(restored.messages))
+        self.assertEqual(len(workspace.threads), len(restored.threads))
+        self.assertEqual("accept", restored.decision.outcome)
+        self.assertEqual(len(workspace.specs), len(restored.specs))
+        self.assertEqual(workspace.specs[0].digest, restored.specs[0].digest)
+        props = [m for m in restored.messages if m.edit]
+        self.assertTrue(props)
+        self.assertEqual("pending", props[0].edit_status)
+        os.unlink(path)
