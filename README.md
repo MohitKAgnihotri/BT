@@ -1,6 +1,6 @@
 # BT — AI Engineering Decision Platform
 
-> **Status:** Early design proposal · **Version:** 0.4 · **Last updated:** 2026-12-04
+> **Status:** Early design proposal with a local MVP prototype · **Version:** 0.4 · **Last updated:** 2026-12-04
 
 BT is a model-agnostic, extensible platform proposal in which configurable AI agents help engineering teams investigate problems, develop options, challenge assumptions and produce traceable decisions—with people retaining authority.
 
@@ -110,6 +110,46 @@ python -m unittest discover -s tests -v
 
 CI runs these checks for pull requests and pushes to `main`.
 
+## Local Confluence review MVP
+
+BT remains a design proposal; this local Python prototype validates one workflow and is not a production service. It reads one Confluence page, runs the configured technical-design-review roles through GitHub Copilot CLI, and writes a Markdown report on the local machine.
+
+### Prerequisites and installation
+
+- Python 3.10 or newer.
+- The `twg` CLI, authenticated for a Confluence account that can read the selected page.
+- GitHub Copilot CLI (`copilot`), already installed and authenticated under an account permitted to process the page.
+
+Install the Python dependency in a virtual environment:
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+```
+
+### Run a review
+
+Use an interactive terminal and a canonical HTTPS Confluence page URL:
+
+```bash
+mkdir -p reports
+python -m bt_mvp \
+  "https://example.atlassian.net/wiki/spaces/ENG/pages/12345/Design" \
+  --output reports/design-review.md
+```
+
+The CLI reads the page first, then displays its source URL, title, version and character count. It asks for an explicit `y` before starting Copilot; the full extracted Markdown is sent to Copilot under the user's account policy. Only pages authorized for that processing should be used. Non-interactive runs fail closed, and pages over 40,000 characters are rejected before Copilot starts.
+
+The prototype reuses the installed CLIs' existing authentication. It makes no Confluence writes, grants Copilot no tools, creates reports locally, and refuses to overwrite an existing report. Evidence excerpts in the report are model-provided and unverified; no human decision is made by the workflow.
+
+### Manual authenticated smoke test
+
+1. Select a page you own or are authorized to review, and confirm its content may be processed by Copilot under your account policy.
+2. Verify that `twg` and `copilot` are installed and authenticated through your organization's approved login flow.
+3. Run the command above from a TTY, inspect the displayed source metadata, and enter `y` only if the transfer is approved.
+4. Inspect the local report and independently verify any quoted page evidence before relying on it.
+
 ## How to contribute
 
 1. Read the proposal and identify assumptions that need validation.
@@ -125,6 +165,12 @@ Design status vocabulary: **Proposed**, **Accepted**, **Superseded** and **Rejec
 ```
 .
 ├── README.md
+├── bt_mvp/
+│   ├── __main__.py
+│   ├── confluence.py
+│   ├── copilot.py
+│   ├── report.py
+│   └── workflow.py
 ├── bt_runtime/
 │   └── security/
 │       ├── ports.py
@@ -164,6 +210,11 @@ Design status vocabulary: **Proposed**, **Accepted**, **Superseded** and **Rejec
 │   ├── validate_config.py
 │   └── validate_execution_contracts.py
 ├── tests/
+│   ├── test_mvp_cli.py
+│   ├── test_mvp_confluence.py
+│   ├── test_mvp_copilot.py
+│   ├── test_mvp_report.py
+│   ├── test_mvp_workflow.py
 │   ├── test_validate_config.py
 │   └── test_execution_contracts.py
 └── examples/
