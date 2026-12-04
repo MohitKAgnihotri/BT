@@ -101,6 +101,16 @@ class RuntimeSecurityServiceTests(unittest.TestCase):
         self.assertEqual([], snapshot["items"])
         self.assertEqual(["doc-1"], self.source.calls)
 
+    def test_context_rejects_mixed_policy_versions_within_one_snapshot(self):
+        class ChangingPolicy(FakePolicy):
+            def authorize_read(inner, principal, resource, workspace_id, phase):
+                decision = super(ChangingPolicy, inner).authorize_read(principal, resource, workspace_id, phase)
+                version = "policy/1" if phase == "before_retrieval" else "policy/2"
+                return AuthorizationDecision(decision.allowed, decision.reason, version, "decision:" + version)
+        service = ContextService(FakeIdentity(), ChangingPolicy(), FakeCatalog(self.resource),
+            self.source, FakeSnapshots(), self.audit)
+        with self.assertRaises(RuntimeError):
+            service.assemble("valid", ["doc-1"], "ws-1", "snap-mixed")
     def test_snapshot_id_cannot_be_overwritten(self):
         service = self.context_service()
         service.assemble("valid", ["doc-1"], "ws-1", "snap-1")
