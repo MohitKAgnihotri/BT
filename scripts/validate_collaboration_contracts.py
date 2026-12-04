@@ -2,10 +2,23 @@
 """Validate BT collaboration records and cross-record authority/visibility invariants."""
 from __future__ import annotations
 import json
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 from jsonschema import Draft202012Validator, FormatChecker
+
+
+def _parse_timestamp(value: Any) -> datetime | None:
+    """Parse an RFC 3339 timestamp into an aware datetime, or return None."""
+    if not isinstance(value, str):
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        return None
+    return parsed.astimezone(timezone.utc)
 
 ROOT = Path(__file__).resolve().parents[1]
 SCHEMA_PATH = ROOT / "schemas" / "collaboration-v1.schema.json"
@@ -160,8 +173,13 @@ def validate_collaboration_graph(records: dict[str, list[dict[str, Any]]],
                     errors.append(f"{owner}: line range start exceeds end")
             elif collection == "AuthorityGrant":
                 resolve(record["scope_ref"], {"task", "workflow_run", "assignment", "artifact", "workspace"}, owner, workspace)
-                if record.get("valid_until") and record["valid_until"] <= record["created_at"]:
-                    errors.append(f"{owner}: valid_until must be later than grant creation")
+                if record.get("valid_until"):
+                    valid_until = _parse_timestamp(record["valid_until"])
+                    grant_created = _parse_timestamp(record["created_at"])
+                    if valid_until is None or grant_created is None:
+                        errors.append(f"{owner}: invalid authority grant timestamp")
+                    elif valid_until <= grant_created:
+                        errors.append(f"{owner}: valid_until must be later than grant creation")
             elif collection == "Constraint":
                 resolve(record["scope_ref"], {"task", "workflow_run", "assignment", "artifact", "tool_action", "workspace"}, owner, workspace)
                 resolve(record.get("source_ref"), {"comment", "finding", "decision", "evidence", "feedback"}, owner, workspace)
@@ -183,8 +201,13 @@ def validate_collaboration_graph(records: dict[str, list[dict[str, Any]]],
                     errors.append(f"{owner}: hard constraint must use deny/require")
                 if record["kind"] == "soft" and record["enforcement_mode"] not in {"warn", "advisory"}:
                     errors.append(f"{owner}: soft constraint must use warn/advisory")
-                if record.get("effective_until") and record["effective_until"] <= record["effective_from"]:
-                    errors.append(f"{owner}: effective_until must be later than effective_from")
+                if record.get("effective_until"):
+                    effective_until = _parse_timestamp(record["effective_until"])
+                    effective_from = _parse_timestamp(record.get("effective_from"))
+                    if effective_until is None or effective_from is None:
+                        errors.append(f"{owner}: invalid constraint effective timestamp")
+                    elif effective_until <= effective_from:
+                        errors.append(f"{owner}: effective_until must be later than effective_from")
             elif collection == "ConstraintWaiver":
                 constraint = resolve(record["constraint_ref"], "constraint", owner, workspace)
                 resolve(record["scope_ref"], {"task", "workflow_run", "assignment", "artifact", "tool_action"}, owner, workspace)
@@ -194,14 +217,19 @@ def validate_collaboration_graph(records: dict[str, list[dict[str, Any]]],
                     errors.append(f"{owner}: constraint is non-waivable")
                 if constraint and constraint["scope_ref"] != record["scope_ref"]:
                     errors.append(f"{owner}: waiver scope differs from constraint scope")
-                created = datetime.fromisoformat(record["created_at"].replace("Z", "+00:00"))
-                if record.get("expires_at"):
-                    expires = datetime.fromisoformat(record["expires_at"].replace("Z", "+00:00"))
-                    if expires <= created:
+                created = _parse_timestamp(record["created_at"])
+                if created is None:
+                    errors.append(f"{owner}: invalid waiver creation timestamp")
+                elif record.get("expires_at"):
+                    expires = _parse_timestamp(record["expires_at"])
+                    if expires is None:
+                        errors.append(f"{owner}: invalid waiver expiry timestamp")
+                        expires = None
+                    if expires is not None and expires <= created:
                         errors.append(f"{owner}: waiver expiry must be later than creation")
-                    if constraint and constraint.get("effective_until"):
-                        constraint_end = datetime.fromisoformat(constraint["effective_until"].replace("Z", "+00:00"))
-                        if expires > constraint_end:
+                    if expires is not None and constraint and constraint.get("effective_until"):
+                        constraint_end = _parse_timestamp(constraint["effective_until"])
+                        if constraint_end is not None and expires > constraint_end:
                             errors.append(f"{owner}: waiver cannot outlive its constraint")
                 if record["issuer"]["actor_type"] == "agent":
                     errors.append(f"{owner}: agents cannot issue waivers")

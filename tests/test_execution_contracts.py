@@ -125,6 +125,39 @@ class ExecutionContractTests(unittest.TestCase):
         expiry_errors = validate_execution_graph(records)
         self.assertTrue(any("waiver expired" in error for error in expiry_errors))
 
+    def test_stage_waiver_naive_timestamps_rejected_without_crash(self):
+        stage = {
+            "identity": identity("stage_run", "s1"),
+            "workflow_run_ref": ref("workflow_run", "run-1"),
+            "stage_definition_ref": ref("stage_definition", "d1", version="1.0"),
+            "status": "skipped",
+            "required": True,
+            "skip_policy": "explicit_waiver",
+            "waiver_ref": ref("stage_skip_waiver", "w1"),
+            "skip_reason": "Approved",
+            "waived_at": "2026-12-04T00:30:00",
+            "created_at": "2026-12-04T00:00:00Z",
+        }
+        waiver = {
+            "identity": identity("stage_skip_waiver", "w1"),
+            "workflow_run_ref": ref("workflow_run", "run-1"),
+            "stage_run_ref": ref("stage_run", "s1"),
+            "authorized_by": {"principal_ref": "human:owner", "actor_type": "human"},
+            "authorization_decision_ref": "auth-1",
+            "reason": "Approved",
+            "issued_at": "2026-12-04T00:10:00Z",
+            "expires_at": "2026-12-04T01:00:00Z",
+            "status": "approved",
+        }
+        records = {
+            "workflow_run": [self.workflow_run()],
+            "StageRunV2": [stage],
+            "StageSkipWaiverV2": [waiver],
+        }
+        errors = validate_execution_graph(records)
+        self.assertTrue(any("invalid or missing waiver timestamp" in error for error in errors), errors)
+
+
     def test_declined_handoff_requires_declined_acknowledgement(self):
         handoff = {
             "identity": identity("handoff", "h1"),

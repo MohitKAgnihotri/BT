@@ -197,5 +197,31 @@ class CollaborationContractTests(unittest.TestCase):
     def test_unknown_collection_rejected(self):
         self.assertTrue(validate_collaboration_graph({"Unknown": [{}]}))
 
+    def test_valid_until_mixed_offsets_compare_as_times(self):
+        grant = copy.deepcopy(self.grant)
+        grant["valid_until"] = "2026-12-04T10:30:00+05:00"
+        errors = validate_collaboration_graph({"AuthorityGrant": [grant]})
+        self.assertTrue(any("valid_until must be later" in error for error in errors))
+
+    def test_valid_until_later_instant_is_accepted(self):
+        grant = copy.deepcopy(self.grant)
+        grant["valid_until"] = "2026-12-04T16:00:00+05:00"
+        errors = validate_collaboration_graph({"AuthorityGrant": [grant]})
+        self.assertFalse(any("valid_until" in error for error in errors))
+
+    def test_effective_until_mixed_offsets_compare_as_times(self):
+        constraint = copy.deepcopy(self.constraint)
+        constraint["effective_until"] = "2026-12-04T10:30:00+05:00"
+        grant = copy.deepcopy(self.grant)
+        errors = validate_collaboration_graph({"AuthorityGrant": [grant], "Constraint": [constraint]})
+        self.assertTrue(any("effective_until must be later" in error for error in errors))
+
+    def test_naive_timestamps_report_invalid_not_crash(self):
+        grant = copy.deepcopy(self.grant)
+        grant["valid_until"] = "2026-12-05T10:00:00"
+        errors = validate_collaboration_graph({"AuthorityGrant": [grant]})
+        self.assertTrue(any("invalid authority grant timestamp" in error for error in errors))
+
+
 if __name__ == "__main__":
     unittest.main()

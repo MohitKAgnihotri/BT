@@ -133,6 +133,31 @@ class ToolRequestContractTests(unittest.TestCase):
         request.pop("approval_ref")
         self.assertEqual([], self.validate_approval(request, None, approval_required=False))
 
+    def test_naive_timestamps_are_rejected_without_crash(self):
+        approval = copy.deepcopy(self.approval)
+        approval["expires_at"] = "2099-01-02T00:00:00"
+        self.assertTrue(self.validate_approval(self.request, approval))
+
+    def test_invalid_timestamp_format_is_rejected(self):
+        approval = copy.deepcopy(self.approval)
+        approval["expires_at"] = "not-a-timestamp"
+        self.assertTrue(self.validate_approval(self.request, approval))
+
+    def test_self_approval_is_rejected(self):
+        approval = copy.deepcopy(self.approval)
+        approval["approved_by"]["principal_ref"] = self.request["principal_ref"]
+        errors = self.validate_approval(self.request, approval)
+        self.assertTrue(any("requesting principal" in error for error in errors))
+
+    def test_future_issued_at_is_rejected(self):
+        approval = copy.deepcopy(self.approval)
+        approval["issued_at"] = "2026-12-04T11:30:00Z"
+        errors = self.validate_approval(self.request, approval)
+        self.assertTrue(any("future" in error for error in errors))
+
+    def test_valid_approval_still_passes(self):
+        self.assertEqual([], self.validate_approval(self.request, self.approval))
+
 
 if __name__ == "__main__":
     unittest.main()

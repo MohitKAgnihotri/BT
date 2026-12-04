@@ -3,7 +3,7 @@
 from __future__ import annotations
 import hashlib
 import json
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 from jsonschema import Draft202012Validator, FormatChecker
@@ -68,6 +68,19 @@ def validate_core_workspace_references(record: dict[str, Any]) -> list[str]:
 
     visit(record, "record")
     return errors
+
+
+def parse_timestamp(value):
+    """Parse an RFC 3339 timestamp into an aware datetime, or return None."""
+    if not isinstance(value, str):
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        return None
+    return parsed.astimezone(timezone.utc)
 
 
 def canonical_json_digest(value: Any) -> str:
@@ -280,11 +293,10 @@ def validate_execution_graph(
             errors.append(f"{owner}: stage waiver requires an authorization decision reference")
         if waiver["reason"] != stage["skip_reason"]:
             errors.append(f"{owner}: stage skip reason differs from waiver reason")
-        try:
-            waived_at = datetime.fromisoformat(stage["waived_at"].replace("Z", "+00:00"))
-            issued_at = datetime.fromisoformat(waiver["issued_at"].replace("Z", "+00:00"))
-            expires_at = datetime.fromisoformat(waiver["expires_at"].replace("Z", "+00:00"))
-        except (KeyError, ValueError):
+        waived_at = parse_timestamp(stage.get("waived_at"))
+        issued_at = parse_timestamp(waiver.get("issued_at"))
+        expires_at = parse_timestamp(waiver.get("expires_at"))
+        if waived_at is None or issued_at is None or expires_at is None:
             errors.append(f"{owner}: invalid or missing waiver timestamp")
         else:
             if issued_at > waived_at:
@@ -330,12 +342,10 @@ def validate_execution_graph(
             if not expires_at or not expired_at:
                 errors.append(f"{owner}: expired handoff requires deadline and expired_at")
                 continue
-            try:
-                deadline = datetime.fromisoformat(expires_at.replace("Z", "+00:00"))
-                expiry = datetime.fromisoformat(expired_at.replace("Z", "+00:00"))
-            except ValueError:
+            deadline = parse_timestamp(expires_at)
+            expiry = parse_timestamp(expired_at)
+            if deadline is None or expiry is None:
                 errors.append(f"{owner}: invalid handoff expiry timestamp")
-            else:
-                if expiry < deadline:
-                    errors.append(f"{owner}: expired before its deadline")
+            elif expiry < deadline:
+                errors.append(f"{owner}: expired before its deadline")
     return errors
