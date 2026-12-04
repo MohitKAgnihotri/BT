@@ -67,6 +67,10 @@ Engineering decisions often require several kinds of expertise, evidence from di
 - [Tool request schema](schemas/tool-request-v1.schema.json)
 - [Context snapshot schema](schemas/context-snapshot-v1.schema.json)
 
+### Collaboration and feedback
+- [Collaboration and feedback requirements](docs/collaboration-feedback-requirements.md)
+- [Collaboration and feedback architecture](docs/collaboration-feedback-design.md)
+
 ### Schemas and examples
 - [Core contracts](schemas/core-v1.schema.json)
 - [Role definition](schemas/role-v1.schema.json)
