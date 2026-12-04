@@ -1,0 +1,132 @@
+import asyncio
+from contextlib import AsyncExitStack
+from dataclasses import dataclass
+import tempfile
+from typing import Any
+
+from acp import PROTOCOL_VERSION, Client, RequestError, spawn_agent_process
+from acp.schema import (
+    AgentMessageChunk,
+    ClientCapabilities,
+    DeniedOutcome,
+    Implementation,
+    RequestPermissionResponse,
+    TextContentBlock,
+)
+
+
+class CopilotError(Exception):
+    """Raised when a Copilot ACP role cannot complete successfully."""
+
+
+@dataclass(frozen=True)
+class CopilotReply:
+    text: str
+    stop_reason: str
+
+
+class CopilotAcpClient(Client):
+    def __init__(self) -> None:
+        self._exit_stack: AsyncExitStack | None = None
+        self._working_directory: tempfile.TemporaryDirectory[str] | None = None
+        self._connection: Any = None
+        self._process: Any = None
+        self._session_text: dict[str, list[str]] = {}
+
+    async def __aenter__(self) -> "CopilotAcpClient":
+        self._exit_stack = AsyncExitStack()
+        await self._exit_stack.__aenter__()
+        self._working_directory = tempfile.TemporaryDirectory(prefix="bt-mvp-copilot-")
+        self._exit_stack.callback(self._working_directory.cleanup)
+        initialized = False
+        try:
+            self._connection, self._process = await self._exit_stack.enter_async_context(
+                spawn_agent_process(
+                    self,
+                    "copilot",
+                    "--acp",
+                    "--available-tools",
+                    "--no-custom-instructions",
+                    cwd=self._working_directory.name,
+                )
+            )
+            await self._connection.initialize(
+                protocol_version=PROTOCOL_VERSION,
+                client_info=Implementation(name="BT local MVP", version="0.1.0"),
+                client_capabilities=ClientCapabilities(
+                    _meta={"github.com/copilot": {"interactive": False}}
+                ),
+            )
+            initialized = True
+        except (OSError, RequestError, asyncio.TimeoutError) as exc:
+            raise CopilotError("Copilot CLI could not start or initialize") from exc
+        finally:
+            if not initialized:
+                await self._close()
+        return self
+
+    async def __aexit__(self, exc_type, exc_value, traceback) -> bool:
+        await self._close()
+        return False
+
+    async def _close(self) -> None:
+        if self._exit_stack is not None:
+            exit_stack = self._exit_stack
+            self._exit_stack = None
+            await exit_stack.aclose()
+        self._connection = None
+        self._process = None
+        self._working_directory = None
+        self._session_text.clear()
+
+    async def request_permission(
+        self, session_id: str, tool_call: Any, options: list[Any], **kwargs: Any
+    ) -> RequestPermissionResponse:
+        return RequestPermissionResponse(outcome=DeniedOutcome())
+
+    async def session_update(self, session_id: str, update: Any, **kwargs: Any) -> None:
+        if (
+            session_id in self._session_text
+            and isinstance(update, AgentMessageChunk)
+            and isinstance(update.content, TextContentBlock)
+        ):
+            self._session_text[session_id].append(update.content.text)
+
+    async def run_role(
+        self, role_id: str, prompt: str, *, timeout_seconds: int
+    ) -> CopilotReply:
+        if self._connection is None or self._working_directory is None:
+            raise CopilotError("Copilot ACP client is not open")
+        if not role_id or not role_id.strip() or not prompt or not prompt.strip():
+            raise CopilotError("Role ID and prompt must be non-empty")
+        if timeout_seconds <= 0:
+            raise CopilotError("Role timeout must be positive")
+
+        async def run_prompt() -> CopilotReply:
+            session = await self._connection.new_session(
+                cwd=self._working_directory.name,
+                mcp_servers=[],
+            )
+            messages: list[str] = []
+            self._session_text[session.session_id] = messages
+            try:
+                response = await self._connection.prompt(
+                    session_id=session.session_id,
+                    prompt=[TextContentBlock(text=prompt)],
+                )
+            finally:
+                self._session_text.pop(session.session_id, None)
+
+            if response.stop_reason != "end_turn":
+                raise CopilotError("Copilot role did not complete its turn")
+            text = "".join(messages)
+            if not text.strip():
+                raise CopilotError("Copilot returned an empty role response")
+            return CopilotReply(text=text, stop_reason=response.stop_reason)
+
+        try:
+            return await asyncio.wait_for(run_prompt(), timeout=timeout_seconds)
+        except asyncio.TimeoutError as exc:
+            raise CopilotError(f"Copilot role {role_id} timed out") from exc
+        except (OSError, RequestError) as exc:
+            raise CopilotError(f"Copilot role {role_id} failed") from exc
