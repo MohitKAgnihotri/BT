@@ -97,9 +97,13 @@ def make_app(workspace: Workspace, *, token: str | None = None,
     app["workspace"] = workspace
     app["token"] = token
 
-    async def require_header(request: web.Request) -> web.Response | None:
+    def authorized(request: web.Request) -> bool:
         expected = app["token"] or "1"
-        if request.headers.get(AUTH_HEADER) != expected:
+        return (request.headers.get(AUTH_HEADER) == expected
+                or request.query.get("token") == expected)
+
+    async def require_header(request: web.Request) -> web.Response | None:
+        if not authorized(request):
             return _json({"error": "missing workspace header"}, status=403)
         return None
 
@@ -107,9 +111,17 @@ def make_app(workspace: Workspace, *, token: str | None = None,
         return web.Response(text=PAGE, content_type="text/html")
 
     async def state(request: web.Request) -> web.Response:
+        if app["token"]:
+            denied = await require_header(request)
+            if denied is not None:
+                return denied
         return _json(workspace.snapshot())
 
     async def events(request: web.Request) -> web.StreamResponse:
+        if app["token"]:
+            denied = await require_header(request)
+            if denied is not None:
+                return denied
         response = web.StreamResponse(
             status=200, headers={"Content-Type": "text/event-stream",
                                  "Cache-Control": "no-cache", "Connection": "keep-alive"})
@@ -201,6 +213,10 @@ def make_app(workspace: Workspace, *, token: str | None = None,
         return _json({"id": message.id, "edit_status": message.edit_status})
 
     async def report(request: web.Request) -> web.Response:
+        if app["token"]:
+            denied = await require_header(request)
+            if denied is not None:
+                return denied
         return web.Response(text=render_workspace_report(workspace), content_type="text/markdown")
 
     app.router.add_get("/", index)
@@ -347,7 +363,7 @@ def main(argv: list[str] | None = None) -> int:
             token = os.environ.get("BT_WORKSPACE_TOKEN") or None
             public_host = os.environ.get("BT_PUBLIC_HOST")
             extra = {public_host} if public_host else set()
-            if args.host != "127.0.0.1" and not token:
+            if args.host not in LOCAL_HOSTNAMES and not token:
                 print("Refusing to bind a non-local address without BT_WORKSPACE_TOKEN set.")
                 return 1
             runner = await serve(workspace, args.host, args.port, token=token, extra_hosts=extra)
@@ -554,8 +570,9 @@ function renderMessage(m) {
 async function postMessage(body, threadId) {
   body = (body || "").trim();
   if (!body) return;
-  await authedFetch("/api/messages", {method: "POST",
+  const r = await authedFetch("/api/messages", {method: "POST",
     body: JSON.stringify({body, thread_id: threadId || null})});
+  if (!r.ok) return;
   if (threadId) {
     const input = document.querySelector(`.replybox input[data-thread="${threadId}"]`);
     if (input) input.value = "";
@@ -579,7 +596,8 @@ document.getElementById("btn-debate").onclick = () =>
   authedFetch("/api/debate", {method: "POST"});
 document.getElementById("btn-synth").onclick = () =>
   authedFetch("/api/synthesize", {method: "POST"});
-document.getElementById("btn-report").onclick = () => window.open("/api/report", "_blank");
+document.getElementById("btn-report").onclick = () =>
+  window.open("/api/report?token=" + encodeURIComponent(localStorage.getItem("bt-token") || "1"), "_blank");
 document.getElementById("btn-decide").onclick = async () => {
   const outcome = document.getElementById("decision-outcome").value;
   if (!outcome) return;
@@ -610,11 +628,11 @@ function applyEvent(ev) {
     const live = document.getElementById("live");
     if (ev.status === "thinking") live.classList.add("on");
   } else if (ev.type === "spec_updated") {
-    fetch("/api/state").then(r => r.json()).then(s => { state = s; render(); });
+    authedFetch("/api/state").then(r => r.json()).then(s => { state = s; render(); });
   } else if (ev.type === "edit_resolved") {
     const m = state.messages.find(x => x.id === ev.message_id);
     if (m) m.edit_status = ev.outcome;
-    fetch("/api/state").then(r => r.json()).then(s => { state = s; render(); });
+    authedFetch("/api/state").then(r => r.json()).then(s => { state = s; render(); });
   } else if (ev.type === "decision_recorded") {
     state.decision = ev.decision;
     render();
@@ -631,7 +649,7 @@ function applyEvent(ev) {
   }
 }
 async function boot() {
-  const es = new EventSource("/api/events");
+  const es = new EventSource("/api/events?token=" + encodeURIComponent(localStorage.getItem("bt-token") || "1"));
   es.onmessage = e => {
     const ev = JSON.parse(e.data);
     if (ev.type === "snapshot") { state = ev.state; render(); return; }
