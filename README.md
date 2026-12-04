@@ -118,6 +118,9 @@ BT remains a design proposal; this local Python prototype validates one workflow
 
 - Python 3.10 or newer.
 - The `twg` CLI, authenticated for a Confluence account that can read the selected page.
+- By default only Confluence Cloud hosts (`*.atlassian.net`) are accepted. For a self-hosted
+  instance, set `BT_CONFLUENCE_ALLOWED_HOSTS` to a comma-separated list of exact hostnames
+  (for example `confluence.internal.example.com`); the list replaces the cloud default.
 - GitHub Copilot CLI (`copilot`), already installed and authenticated under an account permitted to process the page.
 
 Install the Python dependency in a virtual environment:

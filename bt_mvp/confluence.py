@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 from datetime import datetime, timezone
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -28,6 +29,32 @@ class ConfluencePage:
     retrieved_at: datetime
 
 
+def _allowed_confluence_hosts() -> tuple[str, ...]:
+    """Hostnames Confluence pages may be read from.
+
+    Defaults to Confluence Cloud (*.atlassian.net). Self-hosted instances are
+    enabled by setting BT_CONFLUENCE_ALLOWED_HOSTS to a comma-separated list of
+    exact hostnames; the cloud default is then replaced, so include cloud hosts
+    explicitly when both are needed.
+    """
+    configured = os.environ.get("BT_CONFLUENCE_ALLOWED_HOSTS", "").strip()
+    if configured:
+        return tuple(
+            host.strip().lower()
+            for host in configured.split(",")
+            if host.strip()
+        )
+    return ("atlassian.net",)
+
+
+def _hostname_is_allowed(hostname: str) -> bool:
+    hostname = hostname.lower()
+    for allowed in _allowed_confluence_hosts():
+        if hostname == allowed or hostname.endswith("." + allowed):
+            return True
+    return False
+
+
 def _validate_page_url(page_url: str) -> str:
     if not isinstance(page_url, str) or not page_url or page_url != page_url.strip():
         raise ConfluenceReadError("page URL must be a canonical HTTPS page URL")
@@ -50,6 +77,11 @@ def _validate_page_url(page_url: str) -> str:
         or _CANONICAL_PAGE_PATH.fullmatch(parts.path) is None
     ):
         raise ConfluenceReadError("page URL must be a canonical HTTPS Confluence page URL")
+    if not _hostname_is_allowed(hostname):
+        raise ConfluenceReadError(
+            "page URL host is not an allowed Confluence host; set "
+            "BT_CONFLUENCE_ALLOWED_HOSTS for self-hosted instances"
+        )
     return page_url
 
 

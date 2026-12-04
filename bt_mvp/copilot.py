@@ -36,6 +36,8 @@ class CopilotAcpClient(Client):
         self._connection: Any = None
         self._process: Any = None
         self._session_text: dict[str, list[str]] = {}
+        self.agent_name: str | None = None
+        self.agent_version: str | None = None
 
     async def __aenter__(self) -> "CopilotAcpClient":
         self._exit_stack = AsyncExitStack()
@@ -57,7 +59,7 @@ class CopilotAcpClient(Client):
                 ),
                 timeout=_INITIALIZATION_TIMEOUT_SECONDS,
             )
-            await asyncio.wait_for(
+            initialize_response = await asyncio.wait_for(
                 self._connection.initialize(
                     protocol_version=PROTOCOL_VERSION,
                     client_info=Implementation(name="BT local MVP", version="0.1.0"),
@@ -67,6 +69,10 @@ class CopilotAcpClient(Client):
                 ),
                 timeout=_INITIALIZATION_TIMEOUT_SECONDS,
             )
+            agent_info = getattr(initialize_response, "agent_info", None)
+            if agent_info is not None:
+                self.agent_name = getattr(agent_info, "name", None)
+                self.agent_version = getattr(agent_info, "version", None)
             initialized = True
         except asyncio.TimeoutError as exc:
             raise CopilotError("Copilot CLI initialization timed out") from exc
@@ -118,11 +124,14 @@ class CopilotAcpClient(Client):
         if timeout_seconds <= 0:
             raise CopilotError("Role timeout must be positive")
 
+        session_state: dict[str, str] = {}
+
         async def run_prompt() -> CopilotReply:
             session = await self._connection.new_session(
                 cwd=self._working_directory.name,
                 mcp_servers=[],
             )
+            session_state["session_id"] = session.session_id
             messages: list[str] = []
             self._session_text[session.session_id] = messages
             try:
@@ -143,6 +152,14 @@ class CopilotAcpClient(Client):
         try:
             return await asyncio.wait_for(run_prompt(), timeout=timeout_seconds)
         except asyncio.TimeoutError as exc:
+            session_id = session_state.get("session_id")
+            if session_id is not None:
+                try:
+                    # Tell the agent to abandon the turn so it does not keep
+                    # consuming model capacity after the role timed out.
+                    await asyncio.wait_for(self._connection.cancel(session_id=session_id), timeout=5)
+                except Exception:
+                    pass
             raise CopilotError(f"Copilot role {role_id} timed out") from exc
         except ValidationError as exc:
             raise CopilotError(f"Copilot role {role_id} returned an invalid ACP response") from exc

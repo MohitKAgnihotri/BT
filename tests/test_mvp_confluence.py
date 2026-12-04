@@ -256,6 +256,41 @@ class ConfluenceAdapterTests(unittest.TestCase):
                     fetch_page(PAGE_URL, runner=runner)
                 self.assertNotIn("private page text", str(raised.exception))
 
+    def test_fetch_page_rejects_non_allowlisted_host(self):
+        with self.assertRaises(ConfluenceReadError):
+            fetch_page("https://evil.example.com/wiki/spaces/ENG/pages/12345/x", runner=None)
+
+    def test_fetch_page_rejects_host_suffix_lookalike(self):
+        with self.assertRaises(ConfluenceReadError):
+            fetch_page("https://atlassian.net.evil.com/wiki/spaces/ENG/pages/12345/x", runner=None)
+
+    def test_self_hosted_host_allowed_via_environment(self):
+        import os
+        calls = []
+
+        def runner(args, **kwargs):
+            calls.append(args)
+            return subprocess.CompletedProcess(args, 0, json.dumps(load_page_fixture()), "")
+
+        fixture = load_page_fixture()
+        fixture["data"]["externalUrl"] = "https://conf.internal.example.com/wiki/spaces/ENG/pages/12345/Design-review"
+
+        def internal_runner(args, **kwargs):
+            return subprocess.CompletedProcess(args, 0, json.dumps(fixture), "")
+
+        original = os.environ.get("BT_CONFLUENCE_ALLOWED_HOSTS")
+        os.environ["BT_CONFLUENCE_ALLOWED_HOSTS"] = "conf.internal.example.com"
+        try:
+            fetch_page("https://conf.internal.example.com/wiki/spaces/ENG/pages/12345/x",
+                       runner=internal_runner)
+            with self.assertRaises(ConfluenceReadError):
+                fetch_page(PAGE_URL, runner=internal_runner)
+        finally:
+            if original is None:
+                del os.environ["BT_CONFLUENCE_ALLOWED_HOSTS"]
+            else:
+                os.environ["BT_CONFLUENCE_ALLOWED_HOSTS"] = original
+
 
 if __name__ == "__main__":
     unittest.main()

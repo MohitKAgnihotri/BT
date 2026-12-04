@@ -190,6 +190,16 @@ class ReviewCliTests(unittest.TestCase):
         self.assertFalse(self.output_path.exists())
         self.assertIn("verify installation and authentication", stdout)
 
+    def test_unexpected_review_error_is_reported_without_traceback(self):
+        status, _, stdout, _ = self.run_cli(
+            make_page(), review_error=RuntimeError("unexpected internal detail")
+        )
+
+        self.assertNotEqual(0, status)
+        self.assertIn("unexpectedly", stdout)
+        self.assertNotIn("unexpected internal detail", stdout)
+        self.assertFalse(self.output_path.exists())
+
 
 if __name__ == "__main__":
     unittest.main()

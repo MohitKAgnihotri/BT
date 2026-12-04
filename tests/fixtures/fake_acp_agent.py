@@ -96,6 +96,9 @@ class FakeAgent(Agent):
         stop_reason = "max_tokens" if current_mode == "incomplete" else "end_turn"
         return PromptResponse(stop_reason=stop_reason)
 
+    async def cancel(self, session_id, **kwargs):
+        record("cancel", session_id=session_id)
+
 
 record(
     "process",

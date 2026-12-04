@@ -118,6 +118,17 @@ class CopilotAcpClientTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(CopilotError, "timed out"):
             await self.run_role(timeout_seconds=0.1)
 
+    async def test_timeout_cancels_the_agent_turn(self):
+        self.set_mode("slow")
+
+        with self.assertRaisesRegex(CopilotError, "timed out"):
+            await self.run_role(timeout_seconds=0.1)
+
+        self.assertTrue(
+            any(event["event"] == "cancel" for event in self.read_events()),
+            self.read_events(),
+        )
+
     async def test_initialization_timeout_is_reported(self):
         self.set_mode("initialize_slow")
 
@@ -163,6 +174,20 @@ class CopilotAcpClientTests(unittest.IsolatedAsyncioTestCase):
                     await self.run_role(prompt="private page text")
                 if mode == "auth_failure":
                     self.assertIn("verify installation and existing authentication", str(raised.exception))
+
+    async def test_copilot_is_started_without_available_tools(self):
+        await self.run_role()
+
+        process = next(event for event in self.read_events() if event["event"] == "process")
+        argv = process["argv"]
+        self.assertIn("--acp", argv)
+        self.assertIn("--no-custom-instructions", argv)
+        self.assertIn("--available-tools", argv)
+        index = argv.index("--available-tools")
+        following = [arg for arg in argv[index + 1:] if not arg.startswith("--")]
+        self.assertEqual([], following)
+        self.assertNotIn("--allow-tool", argv)
+        self.assertNotIn("--allow-all", argv)
 
 
 if __name__ == "__main__":

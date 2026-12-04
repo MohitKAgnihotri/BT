@@ -159,5 +159,101 @@ class RuntimeSecurityServiceTests(unittest.TestCase):
         self.assertEqual("arguments_digest_mismatch", result["reason"])
         self.assertEqual([], executor.calls)
 
+    def _tool_gateway(self, executor):
+        return ToolGatewayService(FakeIdentity(), self.policy, FakeCatalog(self.resource),
+            FakeInvocations(), FakeRegistry(), FakeApprovals(), executor, self.audit)
 
-if __name__ == "__main__": unittest.main()
+    def _valid_request(self, args):
+        return {"id":"req-x", "workflow_run_id":"run-1", "invocation_id":"inv-1",
+            "principal_ref":"alice", "capability":"artifact.read", "tool_id":"repo", "action":"read",
+            "target":"doc-1", "arguments_digest":canonical_digest(args),
+            "scope":"task-1", "policy_version":"policy/1",
+            "requested_at":datetime.now(timezone.utc).isoformat()}
+
+    def test_request_scope_mismatch_is_denied(self):
+        executor = FakeExecutor()
+        gateway = self._tool_gateway(executor)
+        args = {"path": "a"}
+        request = self._valid_request(args)
+        request["scope"] = "task-2"
+        result = gateway.execute("valid", request, args)
+        self.assertEqual("request_scope_mismatch", result["reason"])
+        self.assertEqual([], executor.calls)
+
+    def test_request_policy_version_mismatch_is_denied(self):
+        executor = FakeExecutor()
+        gateway = self._tool_gateway(executor)
+        args = {"path": "a"}
+        request = self._valid_request(args)
+        request["policy_version"] = "policy/stale"
+        result = gateway.execute("valid", request, args)
+        self.assertEqual("policy_version_mismatch", result["reason"])
+        self.assertEqual([], executor.calls)
+
+    def test_audit_records_execution_state_when_result_withheld(self):
+        class RevokingExecutor:
+            def execute(inner, definition, arguments, idempotency_key=None):
+                self.policy.deny_action_after_execute = True
+                return {"private": "result"}
+        gateway = self._tool_gateway(RevokingExecutor())
+        args = {"path": "a"}
+        gateway.execute("valid", self._valid_request(args), args)
+        denied = [event for event in self.audit.events if event["decision"] == "denied"]
+        self.assertTrue(denied)
+        self.assertEqual("completed", denied[-1]["tool_execution"])
+
+    def test_executor_failure_is_audited_as_execution_failure(self):
+        class FailingExecutor:
+            def execute(inner, definition, arguments, idempotency_key=None):
+                raise RuntimeError("provider exploded")
+        gateway = self._tool_gateway(FailingExecutor())
+        args = {"path": "a"}
+        result = gateway.execute("valid", self._valid_request(args), args)
+        self.assertEqual("tool_execution_failed", result["reason"])
+        denied = [event for event in self.audit.events if event["decision"] == "denied"]
+        self.assertEqual("error", denied[-1]["tool_execution"])
+
+    def test_pre_execution_denial_records_not_started(self):
+        executor = FakeExecutor()
+        gateway = self._tool_gateway(executor)
+        args = {"path": "a"}
+        request = self._valid_request(args)
+        request["arguments_digest"] = "b" * 64
+        gateway.execute("valid", request, args)
+        denied = [event for event in self.audit.events if event["decision"] == "denied"]
+        self.assertEqual("not_started", denied[-1]["tool_execution"])
+
+    def test_canonical_digest_rejects_non_finite_numbers(self):
+        with self.assertRaises(ValueError):
+            canonical_digest({"x": float("nan")})
+
+    def test_context_policy_change_at_denial_is_detected(self):
+        class DenyWithNewPolicy(FakePolicy):
+            def authorize_read(inner, principal, resource, workspace_id, phase):
+                decision = super(DenyWithNewPolicy, inner).authorize_read(principal, resource, workspace_id, phase)
+                version = "policy/2" if phase == "before_delivery" else decision.policy_version
+                return AuthorizationDecision(False if phase == "before_delivery" else decision.allowed,
+                                             "revoked", version, "decision:" + version)
+        service = ContextService(FakeIdentity(), DenyWithNewPolicy(), FakeCatalog(self.resource),
+            self.source, FakeSnapshots(), self.audit)
+        with self.assertRaises(RuntimeError):
+            service.assemble("valid", ["doc-1"], "ws-1", "snap-deny-mix")
+
+    def test_context_source_failure_does_not_leak_provider_text(self):
+        class ExplodingSource:
+            def read(inner, resource):
+                raise RuntimeError("secret internal provider detail")
+        service = ContextService(FakeIdentity(), self.policy, FakeCatalog(self.resource),
+            ExplodingSource(), FakeSnapshots(), self.audit)
+        try:
+            service.assemble("valid", ["doc-1"], "ws-1", "snap-fail")
+        except RuntimeError as exc:
+            self.assertNotIn("secret internal provider detail", str(exc))
+        else:
+            self.fail("assembly should fail when the source read fails")
+        self.assertTrue(any(event["event_type"] == "context.read.failed"
+                            for event in self.audit.events))
+
+
+if __name__ == "__main__":
+    unittest.main()

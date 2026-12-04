@@ -13,10 +13,16 @@ ROOT = Path(__file__).resolve().parents[1]
 SCHEMA_PATH = ROOT / "schemas" / "tool-request-v1.schema.json"
 
 
+_SCHEMA_CACHE: dict[str, Any] | None = None
+
+
 def load_schema() -> dict[str, Any]:
-    schema = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
-    Draft202012Validator.check_schema(schema)
-    return schema
+    global _SCHEMA_CACHE
+    if _SCHEMA_CACHE is None:
+        schema = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
+        Draft202012Validator.check_schema(schema)
+        _SCHEMA_CACHE = schema
+    return _SCHEMA_CACHE
 
 
 def _record_errors(record: dict[str, Any], schema: dict[str, Any], ref: str | None) -> list[str]:
@@ -30,8 +36,17 @@ def _record_errors(record: dict[str, Any], schema: dict[str, Any], ref: str | No
     return [f"{list(error.absolute_path)}: {error.message}" for error in validator.iter_errors(record)]
 
 
-def _parse_timestamp(value: str) -> datetime:
-    return datetime.fromisoformat(value.replace("Z", "+00:00"))
+def _parse_timestamp(value: Any) -> datetime | None:
+    """Parse an RFC 3339 timestamp into an aware datetime, or return None."""
+    if not isinstance(value, str):
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        return None
+    return parsed
 
 
 def validate_tool_approval(
@@ -77,6 +92,17 @@ def validate_tool_approval(
     elif approval["status"] != "approved":
         errors.append(f"approval status is {approval['status']}, not approved")
 
-    if _parse_timestamp(approval["expires_at"]) <= now:
+    if approval["approved_by"]["principal_ref"] == request["principal_ref"]:
+        errors.append("approval cannot be granted by the requesting principal")
+
+    issued_at = _parse_timestamp(approval["issued_at"])
+    expires_at = _parse_timestamp(approval["expires_at"])
+    if issued_at is None:
+        errors.append("approval issued_at is invalid or not timezone-aware")
+    elif issued_at > now:
+        errors.append("approval issued_at is in the future")
+    if expires_at is None:
+        errors.append("approval expires_at is invalid or not timezone-aware")
+    elif expires_at <= now:
         errors.append("approval has expired")
     return errors
