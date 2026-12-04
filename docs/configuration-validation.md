@@ -18,7 +18,7 @@ JSON Schema validates each document's shape. BT must additionally validate relat
 | Rule | Requirement |
 |---|---|
 | CFG-001 | IDs are unique within their declared namespace. |
-| CFG-002 | Every squad role reference resolves to exactly one role definition and the pinned version matches. |
+| CFG-002 | Every squad member's stable role ID and exact pinned version resolve to exactly one entry in the local role catalogue; network/fragment references are not followed. |
 | CFG-003 | Squad slot IDs are unique; min participants do not exceed max participants. |
 | CFG-004 | Required slots have min participants >= 1; optional slots may have min participants = 0. |
 | CFG-005 | Every workflow target resolves to a squad slot, except the reserved human decision-owner binding in human-review stages. |
