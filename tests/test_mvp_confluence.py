@@ -291,6 +291,23 @@ class ConfluenceAdapterTests(unittest.TestCase):
             else:
                 os.environ["BT_CONFLUENCE_ALLOWED_HOSTS"] = original
 
+    def test_subdomain_of_self_hosted_host_is_rejected(self):
+        import os
+
+        original = os.environ.get("BT_CONFLUENCE_ALLOWED_HOSTS")
+        os.environ["BT_CONFLUENCE_ALLOWED_HOSTS"] = "conf.internal.example.com"
+        try:
+            with self.assertRaises(ConfluenceReadError):
+                fetch_page(
+                    "https://evil.conf.internal.example.com/wiki/spaces/ENG/pages/12345/x",
+                    runner=None,
+                )
+        finally:
+            if original is None:
+                del os.environ["BT_CONFLUENCE_ALLOWED_HOSTS"]
+            else:
+                os.environ["BT_CONFLUENCE_ALLOWED_HOSTS"] = original
+
 
 if __name__ == "__main__":
     unittest.main()

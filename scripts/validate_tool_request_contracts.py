@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -40,8 +41,16 @@ def _parse_timestamp(value: Any) -> datetime | None:
     """Parse an RFC 3339 timestamp into an aware datetime, or return None."""
     if not isinstance(value, str):
         return None
+    text = value
+    if text.endswith(("Z", "z")):
+        text = text[:-1] + "+00:00"
+    fraction = re.search(r"\.(\d+)(?=[+-]\d\d:\d\d$|$)", text)
+    if fraction is not None and len(fraction.group(1)) not in (3, 6):
+        # Python 3.10 fromisoformat only accepts 3- or 6-digit fractions.
+        digits = (fraction.group(1) + "000000")[:6]
+        text = text[:fraction.start(1)] + digits + text[fraction.end(1):]
     try:
-        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        parsed = datetime.fromisoformat(text)
     except ValueError:
         return None
     if parsed.tzinfo is None or parsed.utcoffset() is None:

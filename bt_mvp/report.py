@@ -69,4 +69,18 @@ def render_report(result: ReviewResult) -> str:
             "",
         ]
     )
+    decision = result.human_decision
+    if decision is not None:
+        lines.extend(
+            [
+                "",
+                "## Human decision",
+                "",
+                f"- Outcome: {_escape_markdown(decision.outcome)}",
+                f"- Decided by: {_escape_markdown(decision.decided_by)}",
+                "",
+                _inert_output(decision.rationale.strip() or "(no rationale given)"),
+                "",
+            ]
+        )
     return "\n".join(lines)

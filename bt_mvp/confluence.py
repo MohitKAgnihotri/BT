@@ -40,17 +40,20 @@ def _allowed_confluence_hosts() -> tuple[str, ...]:
     configured = os.environ.get("BT_CONFLUENCE_ALLOWED_HOSTS", "").strip()
     if configured:
         return tuple(
-            host.strip().lower()
+            (host.strip().lower(), False)
             for host in configured.split(",")
             if host.strip()
         )
-    return ("atlassian.net",)
+    # The Confluence Cloud default matches any tenant subdomain.
+    return (("atlassian.net", True),)
 
 
 def _hostname_is_allowed(hostname: str) -> bool:
     hostname = hostname.lower()
-    for allowed in _allowed_confluence_hosts():
-        if hostname == allowed or hostname.endswith("." + allowed):
+    for allowed, include_subdomains in _allowed_confluence_hosts():
+        if hostname == allowed:
+            return True
+        if include_subdomains and hostname.endswith("." + allowed):
             return True
     return False
 

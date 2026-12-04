@@ -1,6 +1,7 @@
 import asyncio
 from dataclasses import dataclass, field
 import hashlib
+import inspect
 import json
 from pathlib import Path
 from typing import Any
@@ -43,12 +44,20 @@ def _digest(text: str) -> str:
 
 
 @dataclass(frozen=True)
+class HumanDecision:
+    outcome: str
+    rationale: str
+    decided_by: str = "local-user"
+
+
+@dataclass(frozen=True)
 class ReviewResult:
     page: ConfluencePage
     roles: list[RoleResult]
     synthesis: RoleResult
     agent_name: str | None = None
     agent_version: str | None = None
+    human_decision: HumanDecision | None = None
 
 
 @dataclass(frozen=True)
@@ -244,17 +253,60 @@ async def _run_role(
     role: _Role,
     prompt: str,
     timeout_seconds: int,
+    stage_id: str | None = None,
+    emit: Any = None,
 ) -> RoleResult:
-    output = await copilot.run_role(role.role_id, prompt, timeout_seconds=timeout_seconds)
-    return RoleResult(role.role_id, role.role_version, output, _digest(prompt))
+    if emit is not None:
+        emit({"type": "role_started", "stage": stage_id, "role_id": role.role_id,
+              "role_version": role.role_version})
+
+        def on_text(chunk: str) -> None:
+            emit({"type": "role_delta", "stage": stage_id, "role_id": role.role_id, "text": chunk})
+    else:
+        on_text = None
+    run_role_parameters = inspect.signature(copilot.run_role).parameters
+    if "on_text" in run_role_parameters:
+        output = await copilot.run_role(
+            role.role_id, prompt, timeout_seconds=timeout_seconds, on_text=on_text
+        )
+    else:
+        output = await copilot.run_role(role.role_id, prompt, timeout_seconds=timeout_seconds)
+    result = RoleResult(role.role_id, role.role_version, output, _digest(prompt))
+    if emit is not None:
+        emit({"type": "role_completed", "stage": stage_id, "role_id": role.role_id,
+              "output": output.text, "prompt_digest": result.prompt_digest})
+    return result
 
 
-async def run_review(page: ConfluencePage, copilot: CopilotAcpClient) -> ReviewResult:
+async def run_review(
+    page: ConfluencePage,
+    copilot: CopilotAcpClient,
+    observer: Any = None,
+    human_review: Any = None,
+) -> ReviewResult:
+    """Run the configured review workflow.
+
+    observer is an optional callable receiving progress events as dicts
+    (stage_started, role_started, role_delta, role_completed, stage_completed,
+    human_review_pending, human_review_recorded, review_completed). human_review
+    is an optional async callable receiving (synthesis, roles) and returning a
+    HumanDecision; when omitted, no human decision is recorded.
+    """
     stages = _load_stages()
     overall_timeout = sum(stage.timeout_seconds for stage in stages.values())
+
+    def emit(event: dict) -> None:
+        if observer is None:
+            return
+        try:
+            observer(event)
+        except Exception:
+            pass
+
     try:
         return await asyncio.wait_for(
-            _run_review_stages(page, copilot, stages), timeout=overall_timeout
+            _run_review_stages(page, copilot, stages, emit, human_review),
+            timeout=overall_timeout,
         )
     except (asyncio.TimeoutError, asyncio.CancelledError) as exc:
         raise CopilotError(
@@ -263,10 +315,15 @@ async def run_review(page: ConfluencePage, copilot: CopilotAcpClient) -> ReviewR
 
 
 async def _run_review_stages(
-    page: ConfluencePage, copilot: CopilotAcpClient, stages: dict[str, _Stage]
+    page: ConfluencePage,
+    copilot: CopilotAcpClient,
+    stages: dict[str, _Stage],
+    emit: Any,
+    human_review: Any,
 ) -> ReviewResult:
     planner = stages["plan"]
     planner_role = planner.roles[0]
+    emit({"type": "stage_started", "stage": "plan", "roles": [planner_role.role_id]})
     planner_result = await _run_role(
         copilot,
         planner_role,
@@ -277,7 +334,10 @@ async def _run_review_stages(
             "review, followed by an independent critique and synthesis.",
         ),
         planner.timeout_seconds,
+        stage_id="plan",
+        emit=emit,
     )
+    emit({"type": "stage_completed", "stage": "plan"})
 
     investigation = stages["investigate"]
     assignments = (
@@ -286,6 +346,8 @@ async def _run_review_stages(
         "Map trust boundaries, security, privacy, safety, operational risks, and mitigations.",
     )
     plan_reference = json.dumps(planner_result.output.text, ensure_ascii=False)
+    emit({"type": "stage_started", "stage": "investigate",
+          "roles": [role.role_id for role in investigation.roles]})
     investigation_tasks = [
         _run_role(
             copilot,
@@ -299,6 +361,8 @@ async def _run_review_stages(
                 + plan_reference,
             ),
             investigation.timeout_seconds,
+            stage_id="investigate",
+            emit=emit,
         )
         for role, assignment in zip(investigation.roles, assignments, strict=True)
     ]
@@ -311,9 +375,11 @@ async def _run_review_stages(
     ]
     if len(investigation_roles) != len(investigation.roles):
         raise RuntimeError("A required investigation role returned no result")
+    emit({"type": "stage_completed", "stage": "investigate"})
 
     critic_stage = stages["critic"]
     critic_role = critic_stage.roles[0]
+    emit({"type": "stage_started", "stage": "critic", "roles": [critic_role.role_id]})
     critic_result = await _run_role(
         copilot,
         critic_role,
@@ -324,21 +390,45 @@ async def _run_review_stages(
             "counterexamples, and completeness. Do not receive or rely on other reviewers' findings.",
         ),
         critic_stage.timeout_seconds,
+        stage_id="critic",
+        emit=emit,
     )
+    emit({"type": "stage_completed", "stage": "critic"})
     completed_roles = [planner_result, *investigation_roles, critic_result]
 
     synthesis_stage = stages["synthesis"]
     synthesis_role = synthesis_stage.roles[0]
+    emit({"type": "stage_started", "stage": "synthesis", "roles": [synthesis_role.role_id]})
     synthesis_result = await _run_role(
         copilot,
         synthesis_role,
         _synthesis_prompt(synthesis_role, completed_roles),
         synthesis_stage.timeout_seconds,
+        stage_id="synthesis",
+        emit=emit,
     )
-    return ReviewResult(
+    emit({"type": "stage_completed", "stage": "synthesis"})
+
+    human_decision = None
+    if human_review is not None:
+        emit({"type": "human_review_pending", "stage": "human-review"})
+        decision = await human_review(synthesis_result, completed_roles)
+        human_decision = HumanDecision(
+            outcome=decision["outcome"],
+            rationale=decision.get("rationale", ""),
+            decided_by=decision.get("decided_by", "local-user"),
+        )
+        emit({"type": "human_review_recorded", "stage": "human-review",
+              "outcome": human_decision.outcome, "rationale": human_decision.rationale,
+              "decided_by": human_decision.decided_by})
+
+    result = ReviewResult(
         page,
         completed_roles,
         synthesis_result,
         getattr(copilot, "agent_name", None),
         getattr(copilot, "agent_version", None),
+        human_decision,
     )
+    emit({"type": "review_completed"})
+    return result

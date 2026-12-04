@@ -36,6 +36,7 @@ class CopilotAcpClient(Client):
         self._connection: Any = None
         self._process: Any = None
         self._session_text: dict[str, list[str]] = {}
+        self._session_callbacks: dict[str, Any] = {}
         self.agent_name: str | None = None
         self.agent_version: str | None = None
 
@@ -100,6 +101,7 @@ class CopilotAcpClient(Client):
         self._process = None
         self._working_directory = None
         self._session_text.clear()
+        self._session_callbacks.clear()
 
     async def request_permission(
         self, session_id: str, tool_call: Any, options: list[Any], **kwargs: Any
@@ -113,9 +115,13 @@ class CopilotAcpClient(Client):
             and isinstance(update.content, TextContentBlock)
         ):
             self._session_text[session_id].append(update.content.text)
+            callback = self._session_callbacks.get(session_id)
+            if callback is not None:
+                callback(update.content.text)
 
     async def run_role(
-        self, role_id: str, prompt: str, *, timeout_seconds: int
+        self, role_id: str, prompt: str, *, timeout_seconds: int,
+        on_text: Any = None,
     ) -> CopilotReply:
         if self._connection is None or self._working_directory is None:
             raise CopilotError("Copilot ACP client is not open")
@@ -134,6 +140,8 @@ class CopilotAcpClient(Client):
             session_state["session_id"] = session.session_id
             messages: list[str] = []
             self._session_text[session.session_id] = messages
+            if on_text is not None:
+                self._session_callbacks[session.session_id] = on_text
             try:
                 response = await self._connection.prompt(
                     session_id=session.session_id,
@@ -141,6 +149,7 @@ class CopilotAcpClient(Client):
                 )
             finally:
                 self._session_text.pop(session.session_id, None)
+                self._session_callbacks.pop(session.session_id, None)
 
             if response.stop_reason != "end_turn":
                 raise CopilotError("Copilot role did not complete its turn")
