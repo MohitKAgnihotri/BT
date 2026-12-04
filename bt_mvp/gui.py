@@ -476,7 +476,7 @@ main { flex: 1; display: grid; grid-template-columns: minmax(320px, 42%) 1fr; ga
 .chip.error::before { background: var(--danger); opacity: 1; }
 .chip.human::before { background: var(--accent); opacity: 1; }
 @keyframes pulse { 50% { opacity: .3; } }
-#threads { flex: 1; overflow-y: auto; padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; }
+#threads { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; }
 .thread { border: 1px solid var(--border); border-radius: 10px; background: var(--surface); overflow: hidden; flex: none; }
 .thread-head { padding: 8px 12px; font-size: 12px; color: var(--muted); background: var(--surface-2);
   cursor: pointer; user-select: none; display: flex; gap: 6px; align-items: center; }
@@ -508,7 +508,7 @@ main { flex: 1; display: grid; grid-template-columns: minmax(320px, 42%) 1fr; ga
 .edit-bar { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
 .edit-bar span, .edit-note { font-size: 12px; color: var(--muted); }
 .replybox { display: flex; gap: 8px; padding: 8px 12px 10px 50px; border-top: 1px dashed var(--border); }
-.replybox input, #composer-text { flex: 1; padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px;
+.replybox input, #composer-text { flex: 1; min-width: 0; padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px;
   background: var(--surface); outline: none; transition: border-color .15s, box-shadow .15s; }
 .replybox input:focus, #composer-text:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 #composer { display: flex; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--border); background: var(--surface); }
@@ -518,7 +518,8 @@ main { flex: 1; display: grid; grid-template-columns: minmax(320px, 42%) 1fr; ga
 #live.on { display: block; }
 #live .who { color: #a5b4fc; font-weight: 600; }
 .empty { color: var(--muted); text-align: center; padding: 40px 0; font-size: 13px; }
-@media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+@media (max-width: 900px) { main { grid-template-columns: 1fr; grid-auto-rows: minmax(440px, auto); overflow-y: auto; padding: 10px; }
+  .replybox { padding-left: 12px; } }
 </style>
 </head>
 <body>
