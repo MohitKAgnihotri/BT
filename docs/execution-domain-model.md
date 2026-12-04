@@ -133,7 +133,22 @@ A run must not silently observe changed definitions, source content, permissions
 
 ## Existing-contract reconciliation and follow-up
 
-The current core schema's `agent_run` reference is legacy/ambiguous terminology. New contracts should use `workflow_run` for the BT orchestration lifecycle and reserve adapter-native run/job/session IDs for redacted runtime metadata. Any migration must preserve old identifiers and provide an explicit mapping; do not reinterpret existing persisted values in place.
+### Decision vocabulary compatibility
+
+A decision has two distinct dimensions: **outcome** (the human's substantive choice) and **record lifecycle** (whether a decision proposal is pending, recorded, superseded or withdrawn). The canonical outcome vocabulary is `accept`, `reject`, `defer` and `request_changes`. Do not encode these as synonyms for record lifecycle states.
+
+The current core schema's `Decision.status` mixes the dimensions and uses `accepted`, `rejected`, `deferred` and `needs_more_work`. For the existing v1 shape, the provisional compatibility mapping is:
+- `accepted` → outcome `accept`
+- `rejected` → outcome `reject`
+- `deferred` → outcome `defer`
+- `needs_more_work` → outcome `request_changes`
+- `proposed` → record lifecycle `pending`, not an outcome
+
+This mapping is a compatibility interpretation, not permission to rewrite stored records. M4-07 must introduce an explicit outcome field/contract version and test both the mapping and rejection of ambiguous combinations. The human decision owner remains the only actor authorized to record the outcome.
+
+### Legacy run reference
+
+The current core schema permits `Reference.kind = agent_run` but defines no corresponding `AgentRun` record. Its historical meaning is therefore **ambiguous**: it must not be assumed to mean either BT's orchestration-level `workflow_run` or a provider-native job/session. Until a data inventory establishes otherwise, treat existing `agent_run` references as opaque legacy references and preserve them unchanged. New BT-owned orchestration records use `workflow_run`; adapter-native job/run/session IDs use namespaced, redacted adapter metadata. M4-07 must decide whether to add `workflow_run` as a typed reference kind and provide an explicit migration only for records whose meaning can be proven.
 
 The current `Assignment` core record is task-linked but does not yet carry `workflow_run_id` or `stage_run_id`. M4-03/M4-07 must decide and implement the run-scoped linkage before claiming cross-run semantic integrity.
 
@@ -142,6 +157,15 @@ The current invocation schema requires `attempt_id` on an invocation record, whi
 The current stage schema is a workflow-definition stage; it must not be reused as a stage-run record. M4-07 should add runtime occurrence identity in the execution trace and validate its reference to the immutable stage definition.
 
 No new duplicate schema is introduced by M4-01. The next work items refine the existing schemas and add semantic checks against these definitions.
+
+## Red-review follow-up obligations
+
+The adversarial review identified gaps that are intentionally not silently claimed as solved by this conceptual milestone:
+
+- **M4-03/M4-07 — Assignment identity:** add required `workflow_run_id`, `stage_run_id` and `role_slot_id`; retain `role_id` as the role-definition identity. Define migration/versioning and reject cross-run dependencies.
+- **M4-03/M4-04/M4-06 — Lifecycle closure:** define guards and terminal semantics for skipped stages, retryable/terminal invocation outcomes, durable handoff delivery and parent aggregation before implementation.
+- **M4-07 — Event contract:** add actor type, recorded-at time, causal reference, schema version and typed entity reference; validate actor/entity/run consistency.
+- **M4-07 — Identifier scope:** use a canonical composite identity of workspace/tenant scope + entity type + local ID. Provider-native identifiers must be namespaced by adapter/provider and never collide with BT IDs.
 
 ## Required semantic invariants
 
