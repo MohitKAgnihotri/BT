@@ -74,8 +74,14 @@ def main(argv: list[str] | None = None) -> int:
     except FileExistsError:
         print("The requested output already exists; it was not overwritten.")
         return 1
+    except KeyboardInterrupt:
+        print("Review interrupted; no report was written.")
+        return 1
     except OSError:
         print("Could not write the local review report.")
+        return 1
+    except Exception as exc:
+        print(f"Review failed unexpectedly ({type(exc).__name__}); no report was written.")
         return 1
 
     print(f"Review report written to {json.dumps(str(output_path), ensure_ascii=True)}")
