@@ -1,0 +1,1271 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://bt.example/schemas/collaboration-v1.schema.json",
+  "title": "BT collaboration records v1",
+  "description": "Provider-neutral records; cross-record invariants are enforced by validate_collaboration_contracts.py.",
+  "$defs": {
+    "Id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$"
+    },
+    "Timestamp": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "Identity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "workspace_id",
+        "entity_type",
+        "local_id"
+      ],
+      "properties": {
+        "workspace_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "entity_type": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*$"
+        },
+        "local_id": {
+          "$ref": "#/$defs/Id"
+        }
+      }
+    },
+    "Reference": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "identity"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*$"
+        },
+        "identity": {
+          "$ref": "#/$defs/Identity"
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "uri": {
+          "type": "string",
+          "format": "uri"
+        }
+      }
+    },
+    "Actor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "principal_id",
+        "actor_type"
+      ],
+      "properties": {
+        "principal_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "actor_type": {
+          "enum": [
+            "human",
+            "agent",
+            "system",
+            "integration"
+          ]
+        },
+        "participant_binding_ref": {
+          "$ref": "#/$defs/Reference"
+        },
+        "invocation_ref": {
+          "$ref": "#/$defs/Reference"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "actor_type": {
+                "const": "agent"
+              }
+            },
+            "required": [
+              "actor_type"
+            ]
+          },
+          "then": {
+            "required": [
+              "participant_binding_ref",
+              "invocation_ref"
+            ]
+          }
+        }
+      ]
+    },
+    "Audience": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "scope"
+      ],
+      "properties": {
+        "scope": {
+          "enum": [
+            "workspace_members",
+            "task_participants",
+            "run_participants",
+            "explicit_principals",
+            "review_group"
+          ]
+        },
+        "principal_ids": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/Id"
+          }
+        },
+        "review_group_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "role_ids": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/Id"
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "scope": {
+                "const": "explicit_principals"
+              }
+            },
+            "required": [
+              "scope"
+            ]
+          },
+          "then": {
+            "anyOf": [
+              {
+                "required": [
+                  "principal_ids"
+                ]
+              },
+              {
+                "required": [
+                  "role_ids"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "scope": {
+                "const": "review_group"
+              }
+            },
+            "required": [
+              "scope"
+            ]
+          },
+          "then": {
+            "required": [
+              "review_group_id"
+            ]
+          }
+        }
+      ]
+    },
+    "ConversationThread": {
+      "type": "object",
+      "properties": {
+        "identity": {
+          "$ref": "#/$defs/Identity"
+        },
+        "schema_version": {
+          "const": "1.0"
+        },
+        "created_at": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "scope_type": {
+          "enum": [
+            "workspace",
+            "task",
+            "workflow_run",
+            "assignment",
+            "artifact"
+          ]
+        },
+        "scope_ref": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Reference"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "subject": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "audience": {
+          "$ref": "#/$defs/Audience"
+        },
+        "created_by": {
+          "$ref": "#/$defs/Actor"
+        },
+        "status": {
+          "enum": [
+            "open",
+            "archived"
+          ]
+        }
+      },
+      "required": [
+        "identity",
+        "schema_version",
+        "created_at",
+        "scope_type",
+        "audience",
+        "created_by",
+        "status"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "scope_type": {
+                "const": "workspace"
+              }
+            },
+            "required": [
+              "scope_type"
+            ]
+          },
+          "then": {
+            "not": {
+              "required": [
+                "scope_ref"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "scope_type": {
+                "enum": [
+                  "task",
+                  "workflow_run",
+                  "assignment",
+                  "artifact"
+                ]
+              }
+            },
+            "required": [
+              "scope_type"
+            ]
+          },
+          "then": {
+            "required": [
+              "scope_ref"
+            ]
+          }
+        }
+      ]
+    },
+    "Comment": {
+      "type": "object",
+      "properties": {
+        "identity": {
+          "$ref": "#/$defs/Identity"
+        },
+        "schema_version": {
+          "const": "1.0"
+        },
+        "created_at": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "thread_ref": {
+          "$ref": "#/$defs/Reference"
+        },
+        "parent_comment_ref": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Reference"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "author": {
+          "$ref": "#/$defs/Actor"
+        },
+        "classification": {
+          "enum": [
+            "discussion",
+            "question",
+            "status",
+            "proposal",
+            "explanation"
+          ]
+        },
+        "body": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50000
+        },
+        "target_ref": {
+          "$ref": "#/$defs/Reference"
+        },
+        "audience": {
+          "$ref": "#/$defs/Audience"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "supersedes_ref": {
+          "$ref": "#/$defs/Reference"
+        }
+      },
+      "required": [
+        "identity",
+        "schema_version",
+        "created_at",
+        "thread_ref",
+        "author",
+        "classification",
+        "body",
+        "audience",
+        "revision"
+      ],
+      "additionalProperties": false
+    },
+    "Annotation": {
+      "type": "object",
+      "properties": {
+        "identity": {
+          "$ref": "#/$defs/Identity"
+        },
+        "schema_version": {
+          "const": "1.0"
+        },
+        "created_at": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "comment_ref": {
+          "$ref": "#/$defs/Reference"
+        },
+        "target_ref": {
+          "$ref": "#/$defs/Reference"
+        },
+        "target_version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "locator": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ],
+          "properties": {
+            "kind": {
+              "enum": [
+                "line_range",
+                "section",
+                "json_pointer",
+                "symbol",
+                "object"
+              ]
+            },
+            "start": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "end": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "path": {
+              "type": "string"
+            },
+            "symbol": {
+              "type": "string"
+            },
+            "object_id": {
+              "type": "string"
+            }
+          }
+        },
+        "anchor_status": {
+          "enum": [
+            "anchored",
+            "stale",
+            "unmapped"
+          ]
+        },
+        "reanchors_ref": {
+          "$ref": "#/$defs/Reference"
+        }
+      },
+      "required": [
+        "identity",
+        "schema_version",
+        "created_at",
+        "comment_ref",
+        "target_ref",
+        "target_version",
+        "locator",
+        "anchor_status"
+      ],
+      "additionalProperties": false
+    },
+    "AuthorityGrant": {
+      "type": "object",
+      "properties": {
+        "identity": {
+          "$ref": "#/$defs/Identity"
+        },
+        "schema_version": {
+          "const": "1.0"
+        },
+        "created_at": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "subject_principal_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "capability": {
+          "enum": [
+            "constraint.activate",
+            "constraint.waive",
+            "constraint.revoke",
+            "feedback.assign",
+            "feedback.disposition",
+            "feedback.resolve",
+            "review.release",
+            "audience.expand"
+          ]
+        },
+        "scope_ref": {
+          "$ref": "#/$defs/Reference"
+        },
+        "granted_by": {
+          "$ref": "#/$defs/Id"
+        },
+        "status": {
+          "enum": [
+            "active",
+            "revoked",
+            "expired"
+          ]
+        },
+        "valid_until": {
+          "$ref": "#/$defs/Timestamp"
+        }
+      },
+      "required": [
+        "identity",
+        "schema_version",
+        "created_at",
+        "subject_principal_id",
+        "capability",
+        "scope_ref",
+        "granted_by",
+        "status"
+      ],
+      "additionalProperties": false
+    },
+    "Constraint": {
+      "type": "object",
+      "properties": {
+        "identity": {
+          "$ref": "#/$defs/Identity"
+        },
+        "schema_version": {
+          "const": "1.0"
+        },
+        "created_at": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "scope_ref": {
+          "$ref": "#/$defs/Reference"
+        },
+        "statement": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 10000
+        },
+        "kind": {
+          "enum": [
+            "hard",
+            "soft"
+          ]
+        },
+        "enforcement_mode": {
+          "enum": [
+            "deny",
+            "require",
+            "warn",
+            "advisory"
+          ]
+        },
+        "issuer": {
+          "$ref": "#/$defs/Actor"
+        },
+        "status": {
+          "enum": [
+            "proposed",
+            "active",
+            "superseded",
+            "expired",
+            "revoked"
+          ]
+        },
+        "authority_grant_ref": {
+          "$ref": "#/$defs/Reference"
+        },
+        "waivable": {
+          "type": "boolean"
+        },
+        "effective_from": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "effective_until": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "source_ref": {
+          "$ref": "#/$defs/Reference"
+        },
+        "supersedes_ref": {
+          "$ref": "#/$defs/Reference"
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "activated_by": {
+          "$ref": "#/$defs/Actor"
+        },
+        "revoked_by": {
+          "$ref": "#/$defs/Actor"
+        },
+        "revocation_grant_ref": {
+          "$ref": "#/$defs/Reference"
+        }
+      },
+      "required": [
+        "identity",
+        "schema_version",
+        "created_at",
+        "scope_ref",
+        "statement",
+        "kind",
+        "enforcement_mode",
+        "issuer",
+        "status",
+        "waivable",
+        "effective_from",
+        "version"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "active"
+              }
+            },
+            "required": [
+              "status"
+            ]
+          },
+          "then": {
+            "required": [
+              "authority_grant_ref",
+              "activated_by"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "enum": [
+                  "revoked",
+                  "superseded"
+                ]
+              }
+            },
+            "required": [
+              "status"
+            ]
+          },
+          "then": {
+            "required": [
+              "revocation_grant_ref",
+              "revoked_by"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "hard"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "properties": {
+              "enforcement_mode": {
+                "enum": [
+                  "deny",
+                  "require"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "soft"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "properties": {
+              "enforcement_mode": {
+                "enum": [
+                  "warn",
+                  "advisory"
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "ConstraintWaiver": {
+      "type": "object",
+      "properties": {
+        "identity": {
+          "$ref": "#/$defs/Identity"
+        },
+        "schema_version": {
+          "const": "1.0"
+        },
+        "created_at": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "constraint_ref": {
+          "$ref": "#/$defs/Reference"
+        },
+        "scope_ref": {
+          "$ref": "#/$defs/Reference"
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1
+        },
+        "issuer": {
+          "$ref": "#/$defs/Actor"
+        },
+        "authority_grant_ref": {
+          "$ref": "#/$defs/Reference"
+        },
+        "expires_at": {
+          "$ref": "#/$defs/Timestamp"
+        }
+      },
+      "required": [
+        "identity",
+        "schema_version",
+        "created_at",
+        "constraint_ref",
+        "scope_ref",
+        "reason",
+        "issuer",
+        "authority_grant_ref",
+        "expires_at"
+      ],
+      "additionalProperties": false
+    },
+    "Feedback": {
+      "type": "object",
+      "properties": {
+        "identity": {
+          "$ref": "#/$defs/Identity"
+        },
+        "schema_version": {
+          "const": "1.0"
+        },
+        "created_at": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "origin_ref": {
+          "$ref": "#/$defs/Reference"
+        },
+        "target_ref": {
+          "$ref": "#/$defs/Reference"
+        },
+        "author": {
+          "$ref": "#/$defs/Actor"
+        },
+        "requested_change": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 10000
+        },
+        "rationale": {
+          "type": "string",
+          "maxLength": 10000
+        },
+        "evidence_refs": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/Reference"
+          }
+        },
+        "recipient": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "principal_id": {
+              "$ref": "#/$defs/Id"
+            },
+            "role_id": {
+              "$ref": "#/$defs/Id"
+            }
+          },
+          "anyOf": [
+            {
+              "required": [
+                "principal_id"
+              ]
+            },
+            {
+              "required": [
+                "role_id"
+              ]
+            }
+          ]
+        },
+        "priority": {
+          "enum": [
+            "low",
+            "normal",
+            "high",
+            "critical"
+          ]
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "disposition": {
+          "enum": [
+            "open",
+            "accepted",
+            "rejected",
+            "deferred",
+            "needs_clarification",
+            "superseded"
+          ]
+        },
+        "work_status": {
+          "enum": [
+            "open",
+            "in_progress",
+            "blocked",
+            "closed"
+          ]
+        },
+        "audience": {
+          "$ref": "#/$defs/Audience"
+        },
+        "due_at": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "resolution_ref": {
+          "$ref": "#/$defs/Reference"
+        },
+        "disposition_actor": {
+          "$ref": "#/$defs/Actor"
+        },
+        "disposition_grant_ref": {
+          "$ref": "#/$defs/Reference"
+        }
+      },
+      "required": [
+        "identity",
+        "schema_version",
+        "created_at",
+        "origin_ref",
+        "target_ref",
+        "author",
+        "requested_change",
+        "recipient",
+        "priority",
+        "required",
+        "disposition",
+        "work_status",
+        "audience"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "work_status": {
+                "const": "closed"
+              }
+            },
+            "required": [
+              "work_status"
+            ]
+          },
+          "then": {
+            "required": [
+              "resolution_ref"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "disposition": {
+                "enum": [
+                  "accepted",
+                  "rejected",
+                  "deferred",
+                  "superseded",
+                  "needs_clarification"
+                ]
+              }
+            },
+            "required": [
+              "disposition"
+            ]
+          },
+          "then": {
+            "required": [
+              "disposition_actor",
+              "disposition_grant_ref"
+            ]
+          }
+        }
+      ]
+    },
+    "Acknowledgement": {
+      "type": "object",
+      "properties": {
+        "identity": {
+          "$ref": "#/$defs/Identity"
+        },
+        "schema_version": {
+          "const": "1.0"
+        },
+        "created_at": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "subject_ref": {
+          "$ref": "#/$defs/Reference"
+        },
+        "actor": {
+          "$ref": "#/$defs/Actor"
+        },
+        "kind": {
+          "enum": [
+            "acknowledged",
+            "understood",
+            "accepted_for_action"
+          ]
+        },
+        "response_ref": {
+          "$ref": "#/$defs/Reference"
+        }
+      },
+      "required": [
+        "identity",
+        "schema_version",
+        "created_at",
+        "subject_ref",
+        "actor",
+        "kind"
+      ],
+      "additionalProperties": false
+    },
+    "Resolution": {
+      "type": "object",
+      "properties": {
+        "identity": {
+          "$ref": "#/$defs/Identity"
+        },
+        "schema_version": {
+          "const": "1.0"
+        },
+        "created_at": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "feedback_ref": {
+          "$ref": "#/$defs/Reference"
+        },
+        "status": {
+          "enum": [
+            "proposed",
+            "accepted",
+            "rejected"
+          ]
+        },
+        "resolver": {
+          "$ref": "#/$defs/Actor"
+        },
+        "authority_grant_ref": {
+          "$ref": "#/$defs/Reference"
+        },
+        "rationale": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 10000
+        },
+        "evidence_refs": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/Reference"
+          }
+        },
+        "verified_by_principal_id": {
+          "$ref": "#/$defs/Id"
+        }
+      },
+      "required": [
+        "identity",
+        "schema_version",
+        "created_at",
+        "feedback_ref",
+        "status",
+        "resolver",
+        "rationale"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "accepted"
+              }
+            },
+            "required": [
+              "status"
+            ]
+          },
+          "then": {
+            "required": [
+              "authority_grant_ref"
+            ],
+            "anyOf": [
+              {
+                "required": [
+                  "evidence_refs"
+                ],
+                "properties": {
+                  "evidence_refs": {
+                    "minItems": 1
+                  }
+                }
+              },
+              {
+                "required": [
+                  "verified_by_principal_id"
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "ReviewSession": {
+      "type": "object",
+      "properties": {
+        "identity": {
+          "$ref": "#/$defs/Identity"
+        },
+        "schema_version": {
+          "const": "1.0"
+        },
+        "created_at": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "scope_ref": {
+          "$ref": "#/$defs/Reference"
+        },
+        "reviewer_principal_ids": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/Id"
+          }
+        },
+        "artifact_refs": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/Reference"
+          }
+        },
+        "release_policy": {
+          "enum": [
+            "all_submitted",
+            "authorized_chair_release"
+          ]
+        },
+        "status": {
+          "enum": [
+            "isolated",
+            "released",
+            "closed"
+          ]
+        },
+        "release_ref": {
+          "$ref": "#/$defs/Reference"
+        }
+      },
+      "required": [
+        "identity",
+        "schema_version",
+        "created_at",
+        "scope_ref",
+        "reviewer_principal_ids",
+        "artifact_refs",
+        "release_policy",
+        "status"
+      ],
+      "additionalProperties": false
+    },
+    "ReviewSubmission": {
+      "type": "object",
+      "properties": {
+        "identity": {
+          "$ref": "#/$defs/Identity"
+        },
+        "schema_version": {
+          "const": "1.0"
+        },
+        "created_at": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "session_ref": {
+          "$ref": "#/$defs/Reference"
+        },
+        "reviewer_principal_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "artifact_snapshot_refs": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/Reference"
+          }
+        },
+        "finding_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Reference"
+          }
+        },
+        "submitted_at": {
+          "$ref": "#/$defs/Timestamp"
+        }
+      },
+      "required": [
+        "identity",
+        "schema_version",
+        "created_at",
+        "session_ref",
+        "reviewer_principal_id",
+        "artifact_snapshot_refs",
+        "finding_refs",
+        "submitted_at"
+      ],
+      "additionalProperties": false
+    },
+    "ReviewRelease": {
+      "type": "object",
+      "properties": {
+        "identity": {
+          "$ref": "#/$defs/Identity"
+        },
+        "schema_version": {
+          "const": "1.0"
+        },
+        "created_at": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "session_ref": {
+          "$ref": "#/$defs/Reference"
+        },
+        "released_by": {
+          "$ref": "#/$defs/Actor"
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1
+        },
+        "authority_grant_ref": {
+          "$ref": "#/$defs/Reference"
+        }
+      },
+      "required": [
+        "identity",
+        "schema_version",
+        "created_at",
+        "session_ref",
+        "released_by",
+        "reason",
+        "authority_grant_ref"
+      ],
+      "additionalProperties": false
+    },
+    "CollaborationEvent": {
+      "type": "object",
+      "properties": {
+        "identity": {
+          "$ref": "#/$defs/Identity"
+        },
+        "schema_version": {
+          "const": "1.0"
+        },
+        "created_at": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "subject_ref": {
+          "$ref": "#/$defs/Reference"
+        },
+        "event_type": {
+          "enum": [
+            "comment.created",
+            "comment.versioned",
+            "annotation.reanchored",
+            "constraint.proposed",
+            "constraint.activated",
+            "constraint.waived",
+            "constraint.revoked",
+            "feedback.created",
+            "feedback.acknowledged",
+            "feedback.disposition_changed",
+            "feedback.resolution_proposed",
+            "feedback.resolved",
+            "review.submitted",
+            "review.released",
+            "audience.changed"
+          ]
+        },
+        "actor": {
+          "$ref": "#/$defs/Actor"
+        },
+        "occurred_at": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "correlation_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "causation_id": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "identity",
+        "schema_version",
+        "created_at",
+        "subject_ref",
+        "event_type",
+        "actor",
+        "occurred_at",
+        "correlation_id",
+        "causation_id"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "oneOf": [
+    {
+      "$ref": "#/$defs/ConversationThread"
+    },
+    {
+      "$ref": "#/$defs/Comment"
+    },
+    {
+      "$ref": "#/$defs/Annotation"
+    },
+    {
+      "$ref": "#/$defs/AuthorityGrant"
+    },
+    {
+      "$ref": "#/$defs/Constraint"
+    },
+    {
+      "$ref": "#/$defs/ConstraintWaiver"
+    },
+    {
+      "$ref": "#/$defs/Feedback"
+    },
+    {
+      "$ref": "#/$defs/Acknowledgement"
+    },
+    {
+      "$ref": "#/$defs/Resolution"
+    },
+    {
+      "$ref": "#/$defs/ReviewSession"
+    },
+    {
+      "$ref": "#/$defs/ReviewSubmission"
+    },
+    {
+      "$ref": "#/$defs/ReviewRelease"
+    },
+    {
+      "$ref": "#/$defs/CollaborationEvent"
+    }
+  ]
+}
