@@ -12,10 +12,16 @@ ROOT = Path(__file__).resolve().parents[1]
 SCHEMA_PATH = ROOT / "schemas" / "execution-records-v2.schema.json"
 
 
+_SCHEMA_CACHE: dict[str, Any] | None = None
+
+
 def load_schema() -> dict[str, Any]:
-    schema = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
-    Draft202012Validator.check_schema(schema)
-    return schema
+    global _SCHEMA_CACHE
+    if _SCHEMA_CACHE is None:
+        schema = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
+        Draft202012Validator.check_schema(schema)
+        _SCHEMA_CACHE = schema
+    return _SCHEMA_CACHE
 
 
 def map_v1_decision_status(status: str) -> dict[str, Any]:
@@ -135,10 +141,6 @@ def validate_execution_graph(
             if key in by_type[entity_type]:
                 errors.append(f"duplicate identity: {key}")
             by_type[entity_type][key] = item
-            if record_collection.endswith("V2") and entity_type != record_collection.removesuffix("V2").lower():
-                # Record schema names and domain entity names are intentionally distinct,
-                # but the declared identity type must still be explicit and consistent.
-                pass
 
     if role_definitions is not None:
         for run in by_type.get("workflow_run", {}).values():

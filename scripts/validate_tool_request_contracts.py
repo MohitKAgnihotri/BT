@@ -13,10 +13,16 @@ ROOT = Path(__file__).resolve().parents[1]
 SCHEMA_PATH = ROOT / "schemas" / "tool-request-v1.schema.json"
 
 
+_SCHEMA_CACHE: dict[str, Any] | None = None
+
+
 def load_schema() -> dict[str, Any]:
-    schema = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
-    Draft202012Validator.check_schema(schema)
-    return schema
+    global _SCHEMA_CACHE
+    if _SCHEMA_CACHE is None:
+        schema = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
+        Draft202012Validator.check_schema(schema)
+        _SCHEMA_CACHE = schema
+    return _SCHEMA_CACHE
 
 
 def _record_errors(record: dict[str, Any], schema: dict[str, Any], ref: str | None) -> list[str]:

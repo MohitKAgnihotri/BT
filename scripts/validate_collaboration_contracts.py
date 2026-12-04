@@ -32,10 +32,16 @@ TYPES = {
     "CollaborationEvent": "collaboration_event",
 }
 
+_SCHEMA_CACHE: dict[str, Any] | None = None
+
+
 def load_schema() -> dict[str, Any]:
-    schema = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
-    Draft202012Validator.check_schema(schema)
-    return schema
+    global _SCHEMA_CACHE
+    if _SCHEMA_CACHE is None:
+        schema = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
+        Draft202012Validator.check_schema(schema)
+        _SCHEMA_CACHE = schema
+    return _SCHEMA_CACHE
 
 def validate_record(record_type: str, record: dict[str, Any]) -> list[str]:
     schema = load_schema()
