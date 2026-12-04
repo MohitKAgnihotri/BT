@@ -229,7 +229,50 @@
         "created_by",
         "status"
       ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "scope_type": {
+                "const": "workspace"
+              }
+            },
+            "required": [
+              "scope_type"
+            ]
+          },
+          "then": {
+            "not": {
+              "required": [
+                "scope_ref"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "scope_type": {
+                "enum": [
+                  "task",
+                  "workflow_run",
+                  "assignment",
+                  "artifact"
+                ]
+              }
+            },
+            "required": [
+              "scope_type"
+            ]
+          },
+          "then": {
+            "required": [
+              "scope_ref"
+            ]
+          }
+        }
+      ]
     },
     "Comment": {
       "type": "object",
