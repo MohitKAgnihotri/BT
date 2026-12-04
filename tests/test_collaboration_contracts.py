@@ -25,7 +25,7 @@ class CollaborationContractTests(unittest.TestCase):
                            "statement": "Do not change public API", "kind": "hard",
                            "enforcement_mode": "deny", "issuer": actor(), "status": "active",
                            "authority_grant_ref": ref("authority_grant", "g1"), "activated_by": actor(),
-                           "waivable": False, "effective_from": "2026-12-04T10:00:00Z"}
+                           "waivable": False, "effective_from": "2026-12-04T10:00:00Z", "version": 1}
 
     def test_schema_valid(self):
         self.assertEqual("BT collaboration records v1", load_schema()["title"])
@@ -53,6 +53,20 @@ class CollaborationContractTests(unittest.TestCase):
         comment = copy.deepcopy(self.comment)
         errors = validate_collaboration_graph({"ConversationThread": [thread], "Comment": [comment]})
         self.assertTrue(any("cannot broaden" in error for error in errors))
+    def test_task_thread_cannot_be_workspace_visible(self):
+        thread = {**base("conversation_thread", "task-thread"), "scope_type": "task",
+                  "scope_ref": ref("task", "task1"), "audience": {"scope": "workspace_members"},
+                  "created_by": actor(), "status": "open"}
+        errors = validate_collaboration_graph({"ConversationThread": [thread]})
+        self.assertTrue(any("audience is too broad" in error for error in errors))
+    def test_external_reference_can_be_checked_against_domain_index(self):
+        comment = copy.deepcopy(self.comment)
+        missing = validate_collaboration_graph({"ConversationThread": [self.thread], "Comment": [comment]},
+                                               known_references=set())
+        present = validate_collaboration_graph({"ConversationThread": [self.thread], "Comment": [comment]},
+                                               known_references={("ws-a", "conversation_thread", "t1")})
+        self.assertTrue(any("unresolved conversation_thread" in error for error in missing))
+        self.assertFalse(any("unresolved conversation_thread" in error for error in present))
     def test_missing_parent_rejected(self):
         invalid = copy.deepcopy(self.comment); invalid["parent_comment_ref"] = ref("comment", "missing")
         errors = validate_collaboration_graph({"ConversationThread": [self.thread], "Comment": [invalid]})
