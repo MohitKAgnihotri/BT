@@ -206,6 +206,7 @@ class Workspace:
         self.document = parse_document(markdown, 1)
         self._pending_events = None
         self.publish_receipt = None
+        self.source_binding = None
         self.specs: list[SpecVersion] = [SpecVersion(1, markdown, "import", self.created_at,
                                                      "Initial import")]
         self.threads: dict[str, Thread] = {}
@@ -304,6 +305,7 @@ class Workspace:
 
     def _persist(self) -> None:
         data = self.snapshot()
+        data["source_binding"] = self.source_binding
         markdown_by_version = {v.version: v.markdown for v in self.specs}
         for entry in data["spec_versions"]:
             entry["markdown"] = markdown_by_version.get(entry["version"], "")
@@ -368,6 +370,7 @@ class Workspace:
                 workspace.participants[participant["id"]] = Participant(
                     participant["id"], participant["name"], "human")
         workspace.publish_receipt = data.get("publish_receipt")
+        workspace.source_binding = data.get("source_binding")
         if data.get("decision"):
             d = data["decision"]
             workspace.decision = Decision(d["outcome"], d["rationale"], d["decided_by"],
@@ -535,6 +538,14 @@ class Workspace:
         self.decision = Decision(outcome, rationale.strip(), participant_id, self.spec.version, _now())
         self._emit("decision_recorded", decision=asdict(self.decision))
         return self.decision
+
+    @mutation
+    def record_publication(self, receipt, baseline=None):
+        self.publish_receipt = receipt
+        if baseline is not None:
+            self.source_binding = baseline
+            self.source = {**self.source, "version": baseline["version"]}
+        self._emit("publication_updated", receipt=receipt)
 
     def _human(self, participant_id: str) -> None:
         if participant_id not in self.participants or self.participants[participant_id].kind != "human":

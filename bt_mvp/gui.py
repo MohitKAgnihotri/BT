@@ -8,7 +8,7 @@ import sys
 
 from aiohttp import web
 
-from bt_mvp.confluence import ConfluenceReadError, fetch_page
+from bt_mvp.confluence import ConfluenceReadError, fetch_page, fetch_draft
 from bt_mvp.demo import DemoAgent
 from bt_mvp.workspace import Workspace, render_workspace_report
 from bt_mvp.workspace_api import register_routes
@@ -146,12 +146,17 @@ def main(argv=None):
         return 1
     restoring = bool(args.store and Path(args.store).exists())
     markdown, title, source = "", "Untitled spec", {}
+    source_html = None
     try:
         if args.page_url:
             page = fetch_page(args.page_url)
             markdown, title = page.body_markdown, page.title
             source = {"url": page.source_url, "page_id": page.page_id, "version": page.version,
                       "retrieved_at": page.retrieved_at.isoformat()}
+            if not restoring and not args.demo:
+                source_html = fetch_draft(args.page_url, draft=False)
+                if page.version != source_html.published_version:
+                    raise ValueError("Source changed during import; reimport")
         elif args.spec:
             markdown = Path(args.spec).read_text(encoding="utf-8")
             title, source = args.spec, {"file": args.spec}
@@ -180,8 +185,12 @@ def main(argv=None):
             workspace = (Workspace.restore(backend, args.store) if restoring else
                          create_workspace(markdown, title=title, source=source, copilot=backend))
             workspace.store_path = args.store
+            from bt_mvp.publishing import Publisher, bind_source
+            if source_html:
+                bind_source(workspace, source_html)
             extra = {os.environ["BT_PUBLIC_HOST"]} if os.environ.get("BT_PUBLIC_HOST") else set()
-            runner = await serve(workspace, args.host, args.port, token=token, extra_hosts=extra)
+            runner = await serve(workspace, args.host, args.port, token=token, extra_hosts=extra,
+                                 publisher=Publisher() if not args.demo else None)
             print(f"Workspace running at http://{args.host}:{args.port}/ (Ctrl-C to stop)", flush=True)
             if not workspace.messages:
                 workspace.start()

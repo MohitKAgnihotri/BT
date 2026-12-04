@@ -1,0 +1,279 @@
+import asyncio
+import copy
+import json
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+
+from bt_mvp.confluence import ConfluenceDraft, fetch_draft, apply_native_edits
+from bt_mvp.publishing import Publisher, PublishConflict, PublishUnsupported, bind_source
+from bt_mvp.workspace import Workspace
+
+
+URL = "https://example.atlassian.net/wiki/spaces/ENG/pages/12345/Design"
+MD = "# Goals\n\nBuild it.\n"
+HTML = '<h1 data-local-id="000000000001">Goals</h1><p data-local-id="000000000002">Build it.</p>'
+
+
+class NativeFixture:
+    def __init__(self):
+        self.html = HTML
+        self.version = "7"
+        self.token = "snapshot"
+        self.draft_html = None
+        self.writes = []
+        self.timeout = False
+        self.corrupt = False
+
+    def fetch(self, url, *, draft=True):
+        return ConfluenceDraft("12345", URL, self.version, self.token if draft else "",
+                               self.draft_html or self.html if draft else self.html,
+                               {"hasSpaceInstructions": False})
+
+    def instructions(self, draft):
+        return ""
+
+    def apply(self, draft, edits):
+        from bs4 import BeautifulSoup
+        self.writes.append(copy.deepcopy(edits))
+        soup = BeautifulSoup(self.html, "html.parser")
+        for edit in edits:
+            target = soup.find(attrs={"data-local-id": edit.get("localId")})
+            value = BeautifulSoup(edit.get("value", ""), "html.parser")
+            if edit["name"] == "replaceNode":
+                target.replace_with(value)
+            elif edit["name"] == "deleteNode":
+                target.decompose()
+            elif edit["name"] == "insertNodeBefore":
+                target.insert_before(value)
+            else:
+                soup.append(value)
+        self.html = str(soup)
+        if self.corrupt:
+            self.html += "<p>Unexpected change</p>"
+        self.version = "8"
+        if self.timeout:
+            raise TimeoutError("do not expose native output")
+        return {"ok": True}
+
+
+class PublishingTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.native = NativeFixture()
+        self.clock = 100
+        self.publisher = Publisher(adapter=self.native, clock=lambda: self.clock)
+        self.workspace = Workspace(None, title="Design", markdown=MD,
+                                   source={"url": URL, "page_id": "12345", "version": "7"},
+                                   roles={})
+        bind_source(self.workspace, self.native.fetch(URL, draft=False))
+        self.workspace.edit_spec(MD.replace("Build it.", "Build safely."), "fix")
+        self.workspace.record_decision("accept", "Reviewed")
+
+    async def test_confirmation_only_writes_once_and_persists_verified_receipt(self):
+        with tempfile.TemporaryDirectory() as directory:
+            self.workspace.store_path = str(Path(directory, "workspace.json"))
+            prepared = await self.publisher.prepare(self.workspace)
+            self.assertEqual([], self.native.writes)
+            self.assertNotIn("snapshot", json.dumps(prepared))
+            receipt = await self.publisher.confirm(self.workspace, prepared["preparation_id"], "human")
+            self.assertEqual("verified", receipt["status"])
+            self.assertEqual("8", self.workspace.source_binding["version"])
+            self.assertEqual("replaceNode", self.native.writes[0][0]["name"])
+            self.assertNotIn("source_binding", self.workspace.snapshot())
+            restored = Workspace.restore(None, self.workspace.store_path, roles={})
+            self.assertEqual(receipt, restored.publish_receipt)
+            self.assertEqual(self.workspace.source_binding, restored.source_binding)
+            with self.assertRaises(PublishConflict):
+                await self.publisher.confirm(self.workspace, prepared["preparation_id"], "human")
+            self.assertTrue((await self.publisher.prepare(self.workspace))["noop"])
+            self.assertEqual(1, len(self.native.writes))
+
+    async def test_current_accept_and_bound_source_required(self):
+        for change in ("decision", "stale", "local", "legacy"):
+            with self.subTest(change=change):
+                workspace = copy.copy(self.workspace)
+                if change == "decision":
+                    workspace.decision = None
+                elif change == "stale":
+                    workspace.edit_spec(workspace.spec.markdown + "\nChanged\n")
+                elif change == "local":
+                    workspace.source = {"demo": True}
+                else:
+                    workspace.source_binding = None
+                with self.assertRaises((PublishConflict, PublishUnsupported)):
+                    await self.publisher.prepare(workspace)
+        self.assertEqual([], self.native.writes)
+
+    async def test_remote_drift_unrelated_draft_and_missing_token_block(self):
+        for version, html, token in (
+            ("9", None, "snapshot"), ("7", HTML + "<p>Draft</p>", "snapshot"), ("7", None, "")
+        ):
+            self.native.version, self.native.draft_html, self.native.token = version, html, token
+            with self.assertRaises((PublishConflict, PublishUnsupported)):
+                await self.publisher.prepare(self.workspace)
+        self.assertEqual([], self.native.writes)
+
+    async def test_expired_local_remote_and_decision_changes_invalidate(self):
+        for change in ("expired", "local", "remote", "decision"):
+            with self.subTest(change=change):
+                prepared = await self.publisher.prepare(self.workspace)
+                if change == "expired":
+                    self.clock += 301
+                elif change == "local":
+                    self.workspace.title += " changed"
+                elif change == "remote":
+                    self.native.token += "changed"
+                else:
+                    self.workspace.record_decision("accept", "Different rationale")
+                with self.assertRaises(PublishConflict):
+                    await self.publisher.confirm(self.workspace, prepared["preparation_id"], "human")
+        self.assertEqual([], self.native.writes)
+
+    async def test_concurrent_confirmation_cannot_double_write(self):
+        prepared = await self.publisher.prepare(self.workspace)
+        outcomes = await asyncio.gather(*[
+            self.publisher.confirm(self.workspace, prepared["preparation_id"], "human")
+            for _ in range(2)], return_exceptions=True)
+        self.assertEqual(1, len(self.native.writes))
+        self.assertEqual(1, sum(isinstance(x, PublishConflict) for x in outcomes))
+
+    async def test_unknown_write_reconciles_read_only_and_corrupt_readback_stays_unknown(self):
+        self.native.timeout = True
+        prepared = await self.publisher.prepare(self.workspace)
+        receipt = await self.publisher.confirm(self.workspace, prepared["preparation_id"], "human")
+        self.assertEqual("verified", receipt["status"])
+        self.assertEqual(1, len(self.native.writes))
+        self.setUp()
+        self.native.corrupt = True
+        prepared = await self.publisher.prepare(self.workspace)
+        receipt = await self.publisher.confirm(self.workspace, prepared["preparation_id"], "human")
+        self.assertEqual("unknown", receipt["status"])
+        self.assertEqual("7", self.workspace.source_binding["version"])
+        with self.assertRaises(PublishConflict):
+            await self.publisher.prepare(self.workspace)
+
+    async def test_opaque_nodes_preserved_but_changes_and_ambiguous_ids_refused(self):
+        for html in (
+            HTML.replace("Build it.</p>", 'Build it.</p><div data-extension-key="macro">Opaque</div>'),
+            HTML.replace("<p ", '<p data-annotations="protected" '),
+            HTML.replace("000000000002", "000000000001"),
+        ):
+            self.native.version = "7"
+            self.native.html = html
+            workspace = Workspace(None, title="Design", markdown=MD + (
+                "\nOpaque\n" if "macro" in html else ""), source=self.workspace.source, roles={})
+            bind_source(workspace, self.native.fetch(URL, draft=False))
+            workspace.edit_spec(workspace.spec.markdown.replace("Build it.", "Changed."))
+            workspace.record_decision("accept", "Reviewed")
+            if "macro" in html:
+                prepared = await self.publisher.prepare(workspace)
+                receipt = await self.publisher.confirm(workspace, prepared["preparation_id"], "human")
+                self.assertEqual("verified", receipt["status"])
+                self.assertIn('data-extension-key="macro"', self.native.html)
+            else:
+                with self.assertRaises(PublishUnsupported):
+                    await self.publisher.prepare(workspace)
+
+    async def test_source_instructions_require_manual_review_and_are_not_ignored(self):
+        self.native.instructions = lambda draft: "Use the approved template."
+        with self.assertRaisesRegex(PublishUnsupported, "instructions"):
+            await self.publisher.prepare(self.workspace)
+        self.assertEqual([], self.native.writes)
+
+    async def test_import_requires_matching_versions(self):
+        self.native.version = "8"
+        with self.assertRaises(PublishConflict):
+            bind_source(self.workspace, self.native.fetch(URL, draft=False))
+
+    async def test_insertion_deletion_and_formatting_preserve_neighbors(self):
+        for markdown in ("# Goals\n\n**Build it.**\n\nMore.\n",
+                         "# Goals\n", "Intro.\n\n# Goals\n\nBuild it.\n"):
+            self.setUp()
+            self.workspace.edit_spec(markdown)
+            self.workspace.record_decision("accept", "Reviewed")
+            prepared = await self.publisher.prepare(self.workspace)
+            receipt = await self.publisher.confirm(self.workspace, prepared["preparation_id"], "human")
+            self.assertEqual("verified", receipt["status"])
+
+    async def test_edits_during_write_do_not_become_published_baseline(self):
+        original_apply = self.native.apply
+
+        def mutate(draft, edits):
+            self.workspace.edit_spec("# Goals\n\nNew local edit after confirmation.\n")
+            return original_apply(draft, edits)
+
+        self.native.apply = mutate
+        prepared = await self.publisher.prepare(self.workspace)
+        receipt = await self.publisher.confirm(self.workspace, prepared["preparation_id"], "human")
+        self.assertEqual("verified", receipt["status"])
+        self.assertEqual("# Goals\n\nBuild safely.\n", self.workspace.source_binding["markdown"])
+        self.assertIn("New local edit", self.workspace.spec.markdown)
+
+    async def test_write_rejection_without_remote_change_is_unknown_and_never_retried(self):
+        def reject(draft, edits):
+            self.native.writes.append(edits)
+            raise ValueError("stale snapshot or request rejected")
+
+        self.native.apply = reject
+        prepared = await self.publisher.prepare(self.workspace)
+        receipt = await self.publisher.confirm(self.workspace, prepared["preparation_id"], "human")
+        self.assertEqual("unknown", receipt["status"])
+        with self.assertRaises(PublishConflict):
+            await self.publisher.prepare(self.workspace)
+        self.assertEqual(1, len(self.native.writes))
+
+
+class NativePublishingAdapterTests(unittest.TestCase):
+    def test_private_bodies_and_edit_files_cleaned_and_draft_required(self):
+        files = []
+
+        def runner(args, **kwargs):
+            self.assertFalse(kwargs["shell"])
+            if "get" in args:
+                self.assertIn("--draft", args)
+                path = Path(args[args.index("--output-file") + 1])
+                files.append(path)
+                path.write_text(HTML)
+                data = {"id": "12345", "externalUrl": URL, "type": "page",
+                        "snapshotToken": "snapshot", "metadata": {"version": {"number": 7}},
+                        "body": {"format": "html", "outputFile": str(path),
+                                 "lossyConversion": False}}
+                return subprocess.CompletedProcess(args, 0, json.dumps({"data": data}), "")
+            path = Path(args[args.index("--edits-file") + 1])
+            files.append(path)
+            self.assertEqual([{"name": "deleteNode", "localId": "000000000002"}],
+                             json.loads(path.read_text()))
+            self.assertNotIn("--draft", args)
+            self.assertIn("--ack-body-formats", args)
+            return subprocess.CompletedProcess(args, 0, '{"data":{"id":"12345"}}', "")
+
+        draft = fetch_draft(URL, runner=runner)
+        apply_native_edits(draft, [{"name": "deleteNode", "localId": "000000000002"}], runner=runner)
+        self.assertTrue(all(not path.exists() for path in files))
+
+    def test_malformed_lossy_and_unrequested_file_are_refused_and_cleaned(self):
+        for malformed in ("lossy", "file", "identity", "token"):
+            paths = []
+
+            def runner(args, **kwargs):
+                path = Path(args[args.index("--output-file") + 1])
+                paths.append(path)
+                path.write_text(HTML)
+                data = {"id": "12345", "externalUrl": URL, "type": "page",
+                        "snapshotToken": "snapshot", "version": 7,
+                        "metadata": {}, "body": {"format": "html", "value": HTML,
+                                                 "lossyConversion": False}}
+                if malformed == "lossy":
+                    data["body"]["lossyConversion"] = True
+                elif malformed == "file":
+                    data["body"]["outputFile"] = "/etc/passwd"
+                elif malformed == "identity":
+                    data["id"] = "999"
+                else:
+                    del data["snapshotToken"]
+                return subprocess.CompletedProcess(args, 0, json.dumps({"data": data}), "")
+
+            with self.assertRaises(ValueError):
+                fetch_draft(URL, runner=runner)
+            self.assertTrue(all(not path.exists() for path in paths))
