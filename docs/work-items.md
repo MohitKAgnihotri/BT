@@ -38,7 +38,7 @@ Plan: [docs/milestone-4-plan.md](milestone-4-plan.md) · Parent: [#14](https://g
 | M4-06 Tool gateway authorization | [#21](https://github.com/MohitKAgnihotri/BT/issues/21) | Tool request/result, exact-action approval and audit semantics |
 | M4-07 Reference trace and validation | [#22](https://github.com/MohitKAgnihotri/BT/issues/22) | End-to-end read-only trace and deterministic negative tests |
 
-The existing invocation, message, tool-request and context-snapshot schemas are starting points for M4, not proof that the runtime contracts are complete. Refine them in place and preserve compatibility/versioning notes.
+M4-01 establishes the canonical execution glossary and ownership model in [docs/execution-domain-model.md](execution-domain-model.md). The existing invocation, message, tool-request and context-snapshot schemas are starting points for M4, not proof that the runtime contracts are complete. Refine them in place and preserve compatibility/versioning notes.
 
 ## Following milestones
 
