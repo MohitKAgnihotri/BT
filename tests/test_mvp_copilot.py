@@ -164,6 +164,20 @@ class CopilotAcpClientTests(unittest.IsolatedAsyncioTestCase):
                 if mode == "auth_failure":
                     self.assertIn("verify installation and existing authentication", str(raised.exception))
 
+    async def test_copilot_is_started_without_available_tools(self):
+        await self.run_role()
+
+        process = next(event for event in self.read_events() if event["event"] == "process")
+        argv = process["argv"]
+        self.assertIn("--acp", argv)
+        self.assertIn("--no-custom-instructions", argv)
+        self.assertIn("--available-tools", argv)
+        index = argv.index("--available-tools")
+        following = [arg for arg in argv[index + 1:] if not arg.startswith("--")]
+        self.assertEqual([], following)
+        self.assertNotIn("--allow-tool", argv)
+        self.assertNotIn("--allow-all", argv)
+
 
 if __name__ == "__main__":
     unittest.main()
