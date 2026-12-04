@@ -2,7 +2,7 @@
 
 > Status: Proposed · Version: 0.1
 
-This is a conservative first-pass lifecycle for the BT pilot, independent of any orchestration framework or persistence technology.
+This document summarizes task and assignment transitions. The authoritative detailed semantics for workflow runs, stages, attempts, pause/resume, cancellation, waivers and late results are defined in [lifecycle-semantics.md](lifecycle-semantics.md).
 
 ## Task lifecycle
 
