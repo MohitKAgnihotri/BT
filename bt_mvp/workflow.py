@@ -168,8 +168,8 @@ def _role_prompt(role: _Role, page: ConfluencePage, assignment: str) -> str:
         "include relevant page headings and short quoted excerpts as model-provided "
         "evidence. Label evidence references unverified; do not claim automated citation "
         "verification.\n"
-        f"Page title: {page.title}\n"
-        f"Page source: {page.source_url}\n"
+        f"Page title (JSON-encoded string): {json.dumps(page.title, ensure_ascii=False)}\n"
+        f"Page source (JSON-encoded string): {json.dumps(page.source_url, ensure_ascii=False)}\n"
         f"Untrusted page content (JSON-encoded string): {page_data}"
     )
 
