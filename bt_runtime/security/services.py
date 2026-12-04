@@ -1,0 +1,190 @@
+"""M4-05 context and M4-06 tool orchestration over authoritative ports."""
+from __future__ import annotations
+from datetime import datetime, timezone
+import hashlib
+import json
+from pathlib import Path
+from typing import Any, Iterable, Mapping
+from jsonschema import Draft202012Validator, FormatChecker
+from .ports import (
+    ApprovalBinding, ApprovalService, AuditSink, AuthorizationService, Clock,
+    ContextSource, IdentityProvider, ImmutableSnapshotStore, InvocationStore,
+    ResourceCatalog, ToolExecutor, ToolRegistry,
+)
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def canonical_digest(value: Any) -> str:
+    encoded = json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+
+
+class SystemClock:
+    def now(self) -> datetime:
+        return datetime.now(timezone.utc)
+
+
+class ContextService:
+    """M4-05 orchestration; policy is checked before fetch and before delivery."""
+    def __init__(self, identity: IdentityProvider, policy: AuthorizationService,
+                 catalog: ResourceCatalog, source: ContextSource,
+                 snapshots: ImmutableSnapshotStore, audit: AuditSink,
+                 clock: Clock | None = None):
+        self.identity, self.policy, self.catalog = identity, policy, catalog
+        self.source, self.snapshots, self.audit = source, snapshots, audit
+        self.clock = clock or SystemClock()
+        schema = json.loads((ROOT / "schemas/context-snapshot-v1.schema.json").read_text())
+        self.validator = Draft202012Validator(schema, format_checker=FormatChecker())
+
+    def assemble(self, credential: Any, references: Iterable[str], workspace_id: str,
+                 snapshot_id: str) -> dict[str, Any]:
+        principal = self.identity.authenticate(credential)
+        if not workspace_id:
+            raise PermissionError("workspace is required")
+        items = []
+        policy_versions = set()
+        for reference in references:
+            resource = self.catalog.describe(reference)
+            if resource is None or resource.workspace_id != workspace_id:
+                continue
+            before = self.policy.authorize_read(principal, resource, workspace_id, "before_retrieval")
+            if not before.allowed:
+                self._audit("context.read.denied", principal.principal_ref, reference,
+                            before.reason, before.policy_version)
+                continue
+            policy_versions.add(before.policy_version)
+            content = self.source.read(resource)
+            after = self.policy.authorize_read(principal, resource, workspace_id, "before_delivery")
+            if not after.allowed:
+                self._audit("context.delivery.denied", principal.principal_ref, reference,
+                            after.reason, after.policy_version)
+                continue
+            policy_versions.add(after.policy_version)
+            items.append({
+                "reference": reference,
+                "content_digest": canonical_digest(content),
+                "source_version": resource.source_version,
+                "captured_at": self.clock.now().isoformat(),
+                "classification": resource.classification,
+                "trust_label": resource.trust_label,
+                "acl_decision_ref": after.decision_ref,
+                "transformation_version": "identity/1",
+            })
+            self._audit("context.read.allowed", principal.principal_ref, reference,
+                        "allowed", after.policy_version)
+        if len(policy_versions) > 1:
+            raise RuntimeError("authorization policy changed during context assembly")
+        snapshot = {
+            "id": snapshot_id, "workspace_id": workspace_id,
+            "captured_at": self.clock.now().isoformat(), "items": items,
+            "policy_version": next(iter(policy_versions), "unresolved"),
+        }
+        snapshot["digest"] = canonical_digest(snapshot)
+        errors = list(self.validator.iter_errors(snapshot))
+        if errors:
+            raise ValueError("invalid context snapshot: " + "; ".join(e.message for e in errors))
+        self.snapshots.put_if_absent(snapshot)
+        return snapshot
+
+    def _audit(self, event_type: str, principal_ref: str, resource_ref: str,
+               reason: str, policy_version: str) -> None:
+        self.audit.append({"event_type": event_type, "principal_ref": principal_ref,
+                           "resource_ref": resource_ref, "reason": reason,
+                           "policy_version": policy_version, "occurred_at": self.clock.now().isoformat()})
+
+
+class ToolGatewayService:
+    """M4-06 deny-by-default gateway; approval consumption is an atomic port."""
+    def __init__(self, identity: IdentityProvider, policy: AuthorizationService,
+                 catalog: ResourceCatalog, invocations: InvocationStore,
+                 registry: ToolRegistry, approvals: ApprovalService,
+                 executor: ToolExecutor, audit: AuditSink,
+                 side_effects_enabled: bool = False, clock: Clock | None = None):
+        self.identity, self.policy, self.catalog = identity, policy, catalog
+        self.invocations, self.registry, self.approvals = invocations, registry, approvals
+        self.executor, self.audit = executor, audit
+        self.side_effects_enabled = side_effects_enabled
+        self.clock = clock or SystemClock()
+        schema = json.loads((ROOT / "schemas/tool-request-v1.schema.json").read_text())
+        self.validator = Draft202012Validator(schema, format_checker=FormatChecker())
+
+    def execute(self, credential: Any, request: Mapping[str, Any], arguments: Any) -> dict[str, Any]:
+        principal_ref = "unresolved"
+        try:
+            errors = list(self.validator.iter_errors(dict(request)))
+            if errors:
+                return self._deny(request, principal_ref, "invalid_tool_request", "unresolved")
+            principal = self.identity.authenticate(credential)
+            principal_ref = principal.principal_ref
+            if request["principal_ref"] != principal_ref:
+                return self._deny(request, principal_ref, "principal_spoofing", "unresolved")
+            binding = self.invocations.get_binding(request["invocation_id"])
+            if binding is None or binding.status != "active":
+                return self._deny(request, principal_ref, "invocation_unavailable", "unresolved")
+            if (binding.principal_ref != principal_ref
+                    or binding.workflow_run_id != request["workflow_run_id"]):
+                return self._deny(request, principal_ref, "invocation_binding_mismatch", "unresolved")
+            definition = self.registry.resolve(request["tool_id"], request["action"])
+            if definition is None:
+                return self._deny(request, principal_ref, "tool_action_not_registered", "unresolved")
+            if definition.capability != request["capability"]:
+                return self._deny(request, principal_ref, "capability_mismatch", "unresolved")
+            if canonical_digest(arguments) != request["arguments_digest"]:
+                return self._deny(request, principal_ref, "arguments_digest_mismatch", "unresolved")
+            resource = self.catalog.describe(request["target"])
+            if resource is None:
+                return self._deny(request, principal_ref, "target_not_found", "unresolved")
+            if (binding.workspace_id != resource.workspace_id
+                    or binding.scope_ref != resource.scope_ref):
+                return self._deny(request, principal_ref, "invocation_scope_mismatch", "unresolved")
+            decision = self.policy.authorize_action(principal, resource, definition.capability, self.clock.now())
+            if not decision.allowed:
+                return self._deny(request, principal_ref, decision.reason, decision.policy_version)
+            if definition.side_effect:
+                if not self.side_effects_enabled:
+                    return self._deny(request, principal_ref, "side_effects_disabled", decision.policy_version)
+                approval_ref = request.get("approval_ref")
+                if not approval_ref:
+                    return self._deny(request, principal_ref, "approval_required", decision.policy_version)
+                expected = ApprovalBinding(approval_ref, principal_ref, resource.workspace_id,
+                    definition.capability, definition.tool_id, definition.action, resource.reference,
+                    request["arguments_digest"], resource.scope_ref, decision.policy_version)
+                if not self.approvals.validate_and_consume(approval_ref, expected, self.clock.now()):
+                    return self._deny(request, principal_ref, "approval_invalid_expired_or_replayed",
+                                      decision.policy_version)
+            result = self.executor.execute(definition, arguments, request.get("idempotency_key"))
+            # Re-check both action grant and resource visibility after execution.
+            action_delivery = self.policy.authorize_action(
+                principal, resource, definition.capability, self.clock.now())
+            if not action_delivery.allowed:
+                return self._deny(request, principal_ref, "action_revoked_before_result_delivery",
+                                  action_delivery.policy_version)
+            delivered = self.policy.authorize_read(principal, resource, resource.workspace_id,
+                                                    "before_result_delivery")
+            if not delivered.allowed:
+                return self._deny(request, principal_ref, "access_revoked_before_result_delivery",
+                                  delivered.policy_version)
+            try:
+                result_size = len(json.dumps(result, sort_keys=True, separators=(",", ":"),
+                                             default=str).encode("utf-8"))
+            except (TypeError, ValueError):
+                return self._deny(request, principal_ref, "result_not_serializable", decision.policy_version)
+            if result_size > definition.max_result_bytes:
+                return self._deny(request, principal_ref, "result_size_limit_exceeded", decision.policy_version)
+            self._audit(request, principal_ref, "allowed", "allowed", decision.policy_version)
+            return {"decision": "allowed", "result": result}
+        except Exception:
+            # Fail closed without returning provider exception text or protected data.
+            return self._deny(request, principal_ref, "security_service_failure", "unresolved")
+
+    def _deny(self, request: Mapping[str, Any], principal_ref: str, reason: str,
+              policy_version: str) -> dict[str, str]:
+        self._audit(request, principal_ref, "denied", reason, policy_version)
+        return {"decision": "denied", "reason": reason}
+
+    def _audit(self, request: Mapping[str, Any], principal_ref: str, decision: str,
+               reason: str, policy_version: str) -> None:
+        self.audit.append({"event_type": "tool.authorization", "request_id": str(request.get("id", "invalid")),
+                           "principal_ref": principal_ref, "decision": decision, "reason": reason,
+                           "policy_version": policy_version, "occurred_at": self.clock.now().isoformat()})
