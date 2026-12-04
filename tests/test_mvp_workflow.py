@@ -1,0 +1,150 @@
+import asyncio
+from datetime import datetime, timezone
+import unittest
+
+from bt_mvp.confluence import ConfluencePage
+from bt_mvp.copilot import CopilotReply
+from bt_mvp.workflow import run_review
+
+
+class FakeCopilot:
+    def __init__(self):
+        self.calls = []
+        self.investigators_started = set()
+        self.investigators_ready = asyncio.Event()
+        self.investigator_release = asyncio.Event()
+        self.fail_role = None
+        self.fail_exception = None
+
+    async def run_role(self, role_id, prompt, *, timeout_seconds):
+        self.calls.append((role_id, prompt, timeout_seconds))
+        if role_id in {
+            "architecture-specialist",
+            "implementation-specialist",
+            "risk-reviewer",
+        }:
+            self.investigators_started.add(role_id)
+            if len(self.investigators_started) == 3:
+                self.investigators_ready.set()
+            await self.investigator_release.wait()
+        if role_id == self.fail_role:
+            raise self.fail_exception
+        return CopilotReply(text=f"output from {role_id}", stop_reason="end_turn")
+
+
+def make_page():
+    return ConfluencePage(
+        source_url="https://example.atlassian.net/wiki/spaces/ENG/pages/123/Design",
+        page_id="123",
+        title="Design",
+        content_type="page",
+        version="7",
+        body_markdown="# Design\n\nUntrusted design text.",
+        lossy_conversion=False,
+        retrieved_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
+    )
+
+
+class ReviewWorkflowTests(unittest.IsolatedAsyncioTestCase):
+    async def test_runs_configured_analysis_roles_in_workflow_order(self):
+        copilot = FakeCopilot()
+        copilot.investigator_release.set()
+
+        result = await run_review(make_page(), copilot)
+
+        self.assertEqual(
+            [
+                "coordinator-planner",
+                "architecture-specialist",
+                "implementation-specialist",
+                "risk-reviewer",
+                "independent-critic",
+            ],
+            [role.role_id for role in result.roles],
+        )
+        self.assertEqual("synthesizer", result.synthesis.role_id)
+        self.assertEqual(
+            ["1.0"] * 6,
+            [role.role_version for role in result.roles] + [result.synthesis.role_version],
+        )
+        self.assertEqual(
+            [300, 900, 900, 900, 600, 600],
+            [timeout for _, _, timeout in copilot.calls],
+        )
+        for _, prompt, _ in copilot.calls:
+            for requirement in ("findings", "assumptions", "unknowns", "recommendations"):
+                self.assertIn(requirement, prompt.lower())
+            self.assertIn("short quoted excerpts", prompt.lower())
+            self.assertIn("unverified", prompt.lower())
+
+    async def test_runs_investigation_roles_concurrently(self):
+        copilot = FakeCopilot()
+        task = asyncio.create_task(run_review(make_page(), copilot))
+        try:
+            await asyncio.wait_for(copilot.investigators_ready.wait(), timeout=1)
+            self.assertEqual(
+                {
+                    "architecture-specialist",
+                    "implementation-specialist",
+                    "risk-reviewer",
+                },
+                copilot.investigators_started,
+            )
+        finally:
+            copilot.investigator_release.set()
+        await task
+
+    async def test_critic_does_not_receive_peer_findings(self):
+        copilot = FakeCopilot()
+        copilot.investigator_release.set()
+
+        await run_review(make_page(), copilot)
+
+        critic_prompt = next(prompt for role, prompt, _ in copilot.calls if role == "independent-critic")
+        self.assertIn("Untrusted design text.", critic_prompt)
+        self.assertNotIn("output from architecture-specialist", critic_prompt)
+        self.assertNotIn("output from implementation-specialist", critic_prompt)
+        self.assertNotIn("output from risk-reviewer", critic_prompt)
+
+    async def test_synthesizer_receives_all_completed_role_outputs(self):
+        copilot = FakeCopilot()
+        copilot.investigator_release.set()
+
+        await run_review(make_page(), copilot)
+
+        synthesis_prompt = next(prompt for role, prompt, _ in copilot.calls if role == "synthesizer")
+        for role_id in (
+            "coordinator-planner",
+            "architecture-specialist",
+            "implementation-specialist",
+            "risk-reviewer",
+            "independent-critic",
+        ):
+            self.assertIn(f"output from {role_id}", synthesis_prompt)
+
+    async def test_does_not_run_human_review_or_close_out(self):
+        copilot = FakeCopilot()
+        copilot.investigator_release.set()
+
+        await run_review(make_page(), copilot)
+
+        called_roles = [role for role, _, _ in copilot.calls]
+        self.assertNotIn("human-review", called_roles)
+        self.assertNotIn("close-out", called_roles)
+
+    async def test_required_role_failure_blocks_synthesis(self):
+        copilot = FakeCopilot()
+        copilot.investigator_release.set()
+        failure = RuntimeError("risk-reviewer failed")
+        copilot.fail_role = "risk-reviewer"
+        copilot.fail_exception = failure
+
+        with self.assertRaises(RuntimeError) as raised:
+            await run_review(make_page(), copilot)
+
+        self.assertIs(failure, raised.exception)
+        self.assertNotIn("synthesizer", [role for role, _, _ in copilot.calls])
+
+
+if __name__ == "__main__":
+    unittest.main()
