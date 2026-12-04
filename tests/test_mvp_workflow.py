@@ -187,6 +187,52 @@ class ReviewWorkflowTests(unittest.IsolatedAsyncioTestCase):
         self.assertIs(failure, raised.exception)
         self.assertNotIn("synthesizer", [role for role, _, _ in copilot.calls])
 
+    async def test_schema_invalid_role_is_rejected(self):
+        from unittest.mock import patch
+        from bt_mvp.workflow import WorkflowConfigurationError
+        import bt_mvp.workflow as workflow_module
+        import json as json_module
+
+        real_read_json = workflow_module._read_json
+
+        def corrupting_read_json(path):
+            data = real_read_json(path)
+            if path.name == "roles.json":
+                corrupted = json_module.loads(json_module.dumps(data))
+                corrupted[0]["name"] = 42
+                return corrupted
+            return data
+
+        copilot = FakeCopilot()
+        copilot.investigator_release.set()
+        with patch.object(workflow_module, "_read_json", side_effect=corrupting_read_json):
+            with self.assertRaises(WorkflowConfigurationError):
+                await run_review(make_page(), copilot)
+
+    async def test_dependency_reorder_is_rejected(self):
+        from unittest.mock import patch
+        from bt_mvp.workflow import WorkflowConfigurationError
+        import bt_mvp.workflow as workflow_module
+        import json as json_module
+
+        real_read_json = workflow_module._read_json
+
+        def reordering_read_json(path):
+            data = real_read_json(path)
+            if path.name == "workflow.json":
+                corrupted = json_module.loads(json_module.dumps(data))
+                for stage in corrupted["stages"]:
+                    if stage["id"] == "investigate":
+                        stage["depends_on"] = []
+                return corrupted
+            return data
+
+        copilot = FakeCopilot()
+        copilot.investigator_release.set()
+        with patch.object(workflow_module, "_read_json", side_effect=reordering_read_json):
+            with self.assertRaises(WorkflowConfigurationError):
+                await run_review(make_page(), copilot)
+
 
 if __name__ == "__main__":
     unittest.main()

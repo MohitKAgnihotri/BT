@@ -4,6 +4,8 @@ import json
 from pathlib import Path
 from typing import Any
 
+from jsonschema import Draft202012Validator, FormatChecker
+
 from bt_mvp.confluence import ConfluencePage
 from bt_mvp.copilot import CopilotAcpClient, CopilotReply
 
@@ -66,13 +68,33 @@ def _read_json(path: Path) -> Any:
         raise WorkflowConfigurationError(f"Could not read review configuration: {path.name}") from exc
 
 
+def _schema_validate(instance: Any, schema_path: Path, label: str) -> None:
+    schema = _read_json(schema_path)
+    errors = list(
+        Draft202012Validator(schema, format_checker=FormatChecker()).iter_errors(instance)
+    )
+    if errors:
+        first = errors[0]
+        raise WorkflowConfigurationError(
+            f"Review configuration {label} violates its schema: "
+            f"{list(first.absolute_path)}: {first.message}"
+        )
+
+
 def _load_stages() -> dict[str, _Stage]:
-    config_directory = Path(__file__).resolve().parents[1] / "examples" / "technical-design-review"
+    repo_root = Path(__file__).resolve().parents[1]
+    config_directory = repo_root / "examples" / "technical-design-review"
+    schema_directory = repo_root / "schemas"
     role_definitions = _read_json(config_directory / "roles.json")
     squad = _read_json(config_directory / "squad.json")
     workflow = _read_json(config_directory / "workflow.json")
     if not isinstance(role_definitions, list) or not isinstance(squad, dict) or not isinstance(workflow, dict):
         raise WorkflowConfigurationError("Review configuration has an invalid top-level structure")
+
+    for index, role in enumerate(role_definitions):
+        _schema_validate(role, schema_directory / "role-v1.schema.json", f"roles.json[{index}]")
+    _schema_validate(squad, schema_directory / "squad-v1.schema.json", "squad.json")
+    _schema_validate(workflow, schema_directory / "workflow-v1.schema.json", "workflow.json")
 
     definitions_by_id = {
         role.get("id"): role
@@ -95,10 +117,19 @@ def _load_stages() -> dict[str, _Stage]:
     }
 
     resolved: dict[str, _Stage] = {}
-    for stage_id in _STAGE_ORDER:
+    for position, stage_id in enumerate(_STAGE_ORDER):
         stage = stages_by_id.get(stage_id)
         if not isinstance(stage, dict):
             raise WorkflowConfigurationError(f"Review workflow is missing stage {stage_id}")
+        declared_dependencies = {
+            dependency.get("stage_id") if isinstance(dependency, dict) else dependency
+            for dependency in stage.get("depends_on", [])
+        }
+        expected_dependencies = {_STAGE_ORDER[position - 1]} if position > 0 else set()
+        if declared_dependencies != expected_dependencies:
+            raise WorkflowConfigurationError(
+                f"Review workflow stage {stage_id} does not depend on the preceding MVP stage"
+            )
         target_slots = stage.get("target_slots")
         timeout = stage.get("timeout_seconds")
         if (
