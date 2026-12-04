@@ -1,6 +1,6 @@
 import copy
 import unittest
-from scripts.validate_execution_contracts import load_schema, validate_record, validate_execution_graph
+from scripts.validate_execution_contracts import load_schema, validate_record, validate_execution_graph, map_v1_decision_status
 
 
 def identity(kind, local, workspace="ws-a"):
@@ -26,6 +26,15 @@ class ExecutionContractTests(unittest.TestCase):
                            "role_ref": ref("role", "architect"),
                            "question": "Review the design", "status": "pending",
                            "depends_on": []}
+
+    def test_v1_decision_status_mapping_is_explicit(self):
+        self.assertEqual({"record_status": "pending"}, map_v1_decision_status("proposed"))
+        self.assertEqual({"record_status": "recorded", "outcome": "accept"},
+                         map_v1_decision_status("accepted"))
+        self.assertEqual({"record_status": "recorded", "outcome": "request_changes"},
+                         map_v1_decision_status("needs_more_work"))
+        with self.assertRaises(ValueError):
+            map_v1_decision_status("unknown")
 
     def test_schema_is_valid(self):
         self.assertEqual("BT execution records v2", self.schema["title"])
