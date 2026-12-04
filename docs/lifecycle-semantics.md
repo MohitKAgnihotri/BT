@@ -1,6 +1,8 @@
 # Lifecycle semantics
 
-> Status: Proposed · Version: 0.2
+> Status: Proposed · Version: 0.3
+
+The canonical entity glossary, relationship map and ownership matrix are defined in [execution-domain-model.md](execution-domain-model.md). This document remains authoritative for detailed lifecycle guards and transition semantics.
 
 ## Ownership
 
