@@ -351,7 +351,7 @@ class Workspace:
             thread = self._thread_for(section, replies_to, author, body)
         if replies_to and not any(m.id == replies_to for m in self.messages):
             replies_to = None
-        prose = re.sub(r"```[\s\S]*?```|`[^`]*`", "", body)
+        prose = re.sub(r"```[\s\S]*?```|`[^`]*`", " ", body)
         mentions = [m for m in _MENTION.findall(prose) if m in self.roles]
         message = Message(_short_id(), thread.id, author, kind, body, thread.section, replies_to,
                           spec_version if spec_version is not None else self.spec.version,
