@@ -39,9 +39,11 @@ def _key(identity: dict[str, str]) -> tuple[str, str, str]:
 def _refkey(ref: dict[str, Any]) -> tuple[str, str, str]:
     return _key(ref["identity"])
 
-def validate_collaboration_graph(records: dict[str, list[dict[str, Any]]]) -> list[str]:
+def validate_collaboration_graph(records: dict[str, list[dict[str, Any]]],
+                                known_references: set[tuple[str, str, str]] | None = None) -> list[str]:
     """Check references, scope, authority grants, closure and reviewer release.
 
+    known_references supplies external BT-domain identities (task/artifact/finding/etc).
     Authentication, grantor entitlement, membership and live ACL decisions remain runtime duties.
     """
     errors: list[str] = []
@@ -75,12 +77,13 @@ def validate_collaboration_graph(records: dict[str, list[dict[str, Any]]]) -> li
             return None
         target = index.get(ref["kind"], {}).get(key)
         if target is None:
-            errors.append(f"{owner}: unresolved {ref['kind']} reference {key}")
+            if ref["kind"] in TYPES.values() or (known_references is not None and key not in known_references):
+                errors.append(f"{owner}: unresolved {ref['kind']} reference {key}")
         return target
 
     def require_grant(ref: dict[str, Any] | None, capability: str, principal: str,
-                      scope_ref: dict[str, Any], owner: str) -> None:
-        grant = resolve(ref, "authority_grant", owner)
+                      scope_ref: dict[str, Any], owner: str, workspace: str) -> None:
+        grant = resolve(ref, "authority_grant", owner, workspace)
         if not grant:
             errors.append(f"{owner}: required {capability} authority grant missing")
             return
@@ -113,8 +116,22 @@ def validate_collaboration_graph(records: dict[str, list[dict[str, Any]]]) -> li
                 parent = resolve(record.get("parent_comment_ref"), "comment", owner, workspace)
                 if parent and parent.get("thread_ref") != record["thread_ref"]:
                     errors.append(f"{owner}: parent comment belongs to a different thread")
-                if thread and record["audience"]["scope"] == "workspace_members" and thread["audience"]["scope"] != "workspace_members":
-                    errors.append(f"{owner}: comment audience cannot broaden its thread")
+                if thread:
+                    parent_aud = thread["audience"]
+                    child_aud = record["audience"]
+                    allowed = {
+                        "workspace_members": {"workspace_members", "task_participants", "run_participants", "explicit_principals", "review_group"},
+                        "task_participants": {"task_participants", "run_participants", "explicit_principals", "review_group"},
+                        "run_participants": {"run_participants", "explicit_principals", "review_group"},
+                        "explicit_principals": {"explicit_principals"},
+                        "review_group": {"review_group"},
+                    }
+                    if child_aud["scope"] not in allowed[parent_aud["scope"]]:
+                        errors.append(f"{owner}: comment audience cannot broaden its thread")
+                    if parent_aud["scope"] == "explicit_principals" and not set(child_aud.get("principal_ids", [])) <= set(parent_aud.get("principal_ids", [])):
+                        errors.append(f"{owner}: comment audience principals exceed thread audience")
+                    if parent_aud["scope"] == "review_group" and child_aud.get("review_group_id") != parent_aud.get("review_group_id"):
+                        errors.append(f"{owner}: comment audience review group differs from thread")
                 resolve(record.get("target_ref"), {"task", "workflow_run", "assignment", "artifact", "finding", "decision", "evidence"}, owner, workspace)
                 if record["author"]["actor_type"] == "agent":
                     resolve(record["author"]["participant_binding_ref"], "participant_binding", owner, workspace)
@@ -130,9 +147,19 @@ def validate_collaboration_graph(records: dict[str, list[dict[str, Any]]]) -> li
                 resolve(record["scope_ref"], {"task", "workflow_run", "assignment", "artifact", "tool_action", "workspace"}, owner, workspace)
                 resolve(record.get("source_ref"), {"comment", "finding", "decision", "evidence", "feedback"}, owner, workspace)
                 resolve(record.get("supersedes_ref"), "constraint", owner, workspace)
+                if record["issuer"]["actor_type"] == "agent":
+                    resolve(record["issuer"]["participant_binding_ref"], "participant_binding", owner, workspace)
+                    resolve(record["issuer"]["invocation_ref"], "invocation", owner, workspace)
                 if record["status"] == "active":
+                    if record["activated_by"]["actor_type"] != "human":
+                        errors.append(f"{owner}: only a human authority may activate a hard constraint")
                     require_grant(record.get("authority_grant_ref"), "constraint.activate",
-                                  record["issuer"]["principal_id"], record["scope_ref"], owner)
+                                  record["activated_by"]["principal_id"], record["scope_ref"], owner, workspace)
+                if record["status"] in {"revoked", "superseded"}:
+                    if record["revoked_by"]["actor_type"] != "human":
+                        errors.append(f"{owner}: only a human authority may revoke/supersede a constraint")
+                    require_grant(record.get("revocation_grant_ref"), "constraint.revoke",
+                                  record["revoked_by"]["principal_id"], record["scope_ref"], owner, workspace)
                 if record["kind"] == "hard" and record["enforcement_mode"] not in {"deny", "require"}:
                     errors.append(f"{owner}: hard constraint must use deny/require")
                 if record.get("effective_until") and record["effective_until"] <= record["effective_from"]:
@@ -141,7 +168,7 @@ def validate_collaboration_graph(records: dict[str, list[dict[str, Any]]]) -> li
                 constraint = resolve(record["constraint_ref"], "constraint", owner, workspace)
                 resolve(record["scope_ref"], {"task", "workflow_run", "assignment", "artifact", "tool_action"}, owner, workspace)
                 require_grant(record["authority_grant_ref"], "constraint.waive",
-                              record["issuer"]["principal_id"], record["scope_ref"], owner)
+                              record["issuer"]["principal_id"], record["scope_ref"], owner, workspace)
                 if constraint and not constraint.get("waivable", False):
                     errors.append(f"{owner}: constraint is non-waivable")
                 if constraint and constraint["scope_ref"] != record["scope_ref"]:
@@ -151,10 +178,17 @@ def validate_collaboration_graph(records: dict[str, list[dict[str, Any]]]) -> li
             elif collection == "Feedback":
                 resolve(record["origin_ref"], {"comment", "finding", "decision", "artifact", "task"}, owner, workspace)
                 resolve(record["target_ref"], {"comment", "finding", "artifact", "task", "assignment", "decision"}, owner, workspace)
+                if record["disposition"] != "open":
+                    if record["disposition_actor"]["actor_type"] != "human":
+                        errors.append(f"{owner}: agents cannot set authoritative feedback disposition")
+                    feedback_scope = {"kind": "feedback", "identity": record["identity"]}
+                    require_grant(record.get("disposition_grant_ref"), "feedback.disposition",
+                                  record["disposition_actor"]["principal_id"], feedback_scope, owner, workspace)
                 if record["work_status"] == "closed":
                     resolution = resolve(record.get("resolution_ref"), "resolution", owner, workspace)
-                    if resolution and resolution.get("status") != "accepted":
-                        errors.append(f"{owner}: closed feedback requires an accepted resolution")
+                    expected_feedback_ref = {"kind": "feedback", "identity": record["identity"]}
+                    if resolution and (resolution.get("status") != "accepted" or resolution.get("feedback_ref") != expected_feedback_ref):
+                        errors.append(f"{owner}: closed feedback requires its own accepted resolution")
                     if record["disposition"] == "needs_clarification":
                         errors.append(f"{owner}: needs_clarification feedback cannot be closed")
             elif collection == "Acknowledgement":
@@ -173,12 +207,16 @@ def validate_collaboration_graph(records: dict[str, list[dict[str, Any]]]) -> li
                     if record["resolver"]["actor_type"] == "agent":
                         errors.append(f"{owner}: agents cannot accept feedback resolution")
                     require_grant(record.get("authority_grant_ref"), "feedback.resolve",
-                                  record["resolver"]["principal_id"], record["feedback_ref"], owner)
+                                  record["resolver"]["principal_id"], record["feedback_ref"], owner, workspace)
                     if not record.get("evidence_refs"):
                         errors.append(f"{owner}: accepted resolution requires evidence")
             elif collection == "ReviewSession":
                 resolve(record["scope_ref"], {"task", "workflow_run", "assignment"}, owner, workspace)
-                resolve(record.get("release_ref"), "review_release", owner, workspace)
+                release = resolve(record.get("release_ref"), "review_release", owner, workspace)
+                if record["status"] == "released" and not release:
+                    errors.append(f"{owner}: released session requires a release record")
+                if release and release.get("session_ref") != {"kind": "review_session", "identity": record["identity"]}:
+                    errors.append(f"{owner}: release record belongs to a different review session")
             elif collection == "ReviewSubmission":
                 session = resolve(record["session_ref"], "review_session", owner, workspace)
                 if session and record["reviewer_principal_id"] not in session["reviewer_principal_ids"]:
@@ -190,7 +228,9 @@ def validate_collaboration_graph(records: dict[str, list[dict[str, Any]]]) -> li
             elif collection == "ReviewRelease":
                 session = resolve(record["session_ref"], "review_session", owner, workspace)
                 require_grant(record["authority_grant_ref"], "review.release",
-                              record["released_by"]["principal_id"], record["session_ref"], owner)
+                              record["released_by"]["principal_id"], record["session_ref"], owner, workspace)
+                if session and session["status"] != "isolated":
+                    errors.append(f"{owner}: review session is not in isolated state")
                 if session and session["release_policy"] == "all_submitted":
                     submitted = {x["reviewer_principal_id"] for x in records.get("ReviewSubmission", [])
                                  if x["session_ref"] == record["session_ref"]}
