@@ -10,7 +10,7 @@ Machine-readable definitions are in [schemas/core-v1.schema.json](../schemas/cor
 
 ## Contract principles
 
-- IDs are stable within the selected persistence scope; implementations must document uniqueness and collision handling.
+- Every persisted core record and internal reference is scoped by a required `workspace_id`; internal references resolve only within that workspace. `external` references are explicitly external and do not require a local workspace.
 - Timestamps use ISO 8601 date-time values; persisted timestamps should be normalized to UTC.
 - References point to records or external sources; they do not imply permission to read the target.
 - Schemas validate structure, not truth, authorization, access control or semantic consistency.
@@ -42,11 +42,14 @@ The application must additionally enforce:
 6. Only the designated decision owner or authorized delegate may record a decision.
 7. A decision cannot complete a task while required reviews or safety gates remain unresolved.
 8. A preauthorized scoped action is permitted only when policy defines its capability, target scope, limits and expiry.
+9. Internal references resolve only when their `workspace_id` matches the owning record; `external` references are not resolved as workspace-local records. The deterministic helper is `validate_core_workspace_references` in `scripts/validate_execution_contracts.py`.
+
+The single-record schema validator does not enforce cross-record workspace matching. Every core-record validation path must also call `validate_core_workspace_references` over the owner/reference set before accepting the records; a schema-only pass is not sufficient.
 
 ## Compatibility and evolution
 
-- Core v1 is a proposed baseline, not yet an accepted compatibility promise.
-- Breaking changes require a new schema version and migration/compatibility note.
+- Core v1 remains a proposed pre-deployment draft, not an accepted compatibility promise; its workspace-scope correction is made in place because no deployed consumer exists.
+- After a contract is frozen or released, breaking changes require a new schema version and a migration/compatibility note.
 - Additive fields are deliberate; update examples and validation tests in the same change.
 - Provider-specific request/response fields belong in adapter metadata, not core domain records.
 - Avoid embedding full prompts, secrets or provider payloads in domain objects. Store versioned prompt/config references and redacted execution metadata separately.

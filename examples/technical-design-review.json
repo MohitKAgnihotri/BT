@@ -1,6 +1,7 @@
 {
   "task": {
     "id": "task:design-review:001",
+    "workspace_id": "engineering-team",
     "title": "Review the proposed device telemetry design",
     "objective": "Identify correctness, maintainability, operational and security concerns before implementation.",
     "owner": "engineering-team",

@@ -41,6 +41,8 @@
           "target_slots",
           "execution_mode",
           "depends_on",
+          "required",
+          "skip_policy",
           "completion_criteria",
           "failure_policy"
         ],
@@ -84,8 +86,97 @@
             "type": "array",
             "uniqueItems": true,
             "items": {
-              "type": "string"
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "stage_id",
+                "condition"
+              ],
+              "properties": {
+                "stage_id": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9-]{1,63}$"
+                },
+                "condition": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "type"
+                      ],
+                      "properties": {
+                        "type": {
+                          "const": "success"
+                        }
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "type",
+                        "output_type"
+                      ],
+                      "properties": {
+                        "type": {
+                          "const": "output_type"
+                        },
+                        "output_type": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "type",
+                        "minimum_completed_members"
+                      ],
+                      "properties": {
+                        "type": {
+                          "const": "completed_members_minimum"
+                        },
+                        "minimum_completed_members": {
+                          "type": "integer",
+                          "minimum": 1
+                        }
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "type",
+                        "waiver_scope"
+                      ],
+                      "properties": {
+                        "type": {
+                          "const": "human_waiver"
+                        },
+                        "waiver_scope": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
             }
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "skip_policy": {
+            "type": "string",
+            "enum": [
+              "never",
+              "optional_only",
+              "explicit_waiver"
+            ]
           },
           "required_inputs": {
             "type": "array",
@@ -129,17 +220,22 @@
             "additionalProperties": false,
             "required": [
               "required",
-              "allowed_outcomes"
+              "allowed_outcomes",
+              "decision_owner_required",
+              "artifact_ref",
+              "rationale_required"
             ],
             "properties": {
               "required": {
                 "type": "boolean"
               },
               "decision_owner_required": {
-                "type": "boolean"
+                "const": true
               },
               "allowed_outcomes": {
                 "type": "array",
+                "minItems": 1,
+                "uniqueItems": true,
                 "items": {
                   "type": "string",
                   "enum": [
@@ -149,10 +245,54 @@
                     "request_changes"
                   ]
                 }
+              },
+              "artifact_ref": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "kind",
+                  "id",
+                  "version"
+                ],
+                "properties": {
+                  "kind": {
+                    "const": "artifact"
+                  },
+                  "id": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "version": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                }
+              },
+              "rationale_required": {
+                "const": true
               }
             }
           }
-        }
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "type": {
+                  "const": "human_review"
+                }
+              },
+              "required": [
+                "type"
+              ]
+            },
+            "then": {
+              "required": [
+                "human_checkpoint"
+              ]
+            }
+          }
+        ]
       }
     },
     "completion_policy": {
@@ -167,7 +307,7 @@
           "const": true
         },
         "required_stages_must_succeed": {
-          "type": "boolean"
+          "const": true
         },
         "allow_explicit_waiver": {
           "type": "boolean"

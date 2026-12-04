@@ -20,8 +20,119 @@ class SemanticValidationTests(unittest.TestCase):
     def errors(self):
         return module.semantic_errors(self.roles, self.squad, self.workflow, self.task)
 
+    def schema_errors(self, schema_name, instance):
+        schema = module.load(ROOT / "schemas" / schema_name)
+        return module.schema_errors(instance, schema, schema_name)
+
+    def nested_schema_messages(self, schema_name, instance):
+        schema = module.load(ROOT / "schemas" / schema_name)
+        validator = module.Draft202012Validator(schema)
+        messages = []
+
+        def collect(error):
+            messages.append(error.message)
+            for child in error.context:
+                collect(child)
+
+        for error in validator.iter_errors(instance):
+            collect(error)
+        return messages
+
     def test_reference_bundle_is_valid(self):
         self.assertEqual([], self.errors())
+
+    def test_dependency_condition_requires_type_specific_fields(self):
+        self.workflow["stages"][1]["depends_on"] = [
+            {"stage_id": "plan", "condition": {"type": "output_type"}}
+        ]
+        messages = self.nested_schema_messages("workflow-v1.schema.json", self.workflow)
+        self.assertTrue(any("'output_type' is a required property" == message for message in messages))
+
+    def test_dependency_conditions_accept_all_documented_types(self):
+        dependency_conditions = [
+            {"type": "success"},
+            {"type": "output_type", "output_type": "review-plan"},
+            {"type": "completed_members_minimum", "minimum_completed_members": 2},
+            {"type": "human_waiver", "waiver_scope": "plan"},
+        ]
+        self.workflow["stages"][1]["depends_on"] = [
+            {"stage_id": "plan", "condition": condition}
+            for condition in dependency_conditions
+        ]
+        self.assertEqual([], self.schema_errors("workflow-v1.schema.json", self.workflow))
+
+    def test_dependency_output_type_must_be_produced(self):
+        dependency = self.workflow["stages"][2]["depends_on"][0]
+        dependency["condition"] = {"type": "output_type", "output_type": "missing-output"}
+        self.assertTrue(any("CFG-016" in error for error in self.errors()))
+
+    def test_completed_member_minimum_cannot_exceed_stage_capacity(self):
+        dependency = self.workflow["stages"][2]["depends_on"][0]
+        dependency["condition"] = {
+            "type": "completed_members_minimum",
+            "minimum_completed_members": 4,
+        }
+        self.assertTrue(any("CFG-016" in error for error in self.errors()))
+
+    def test_human_waiver_dependency_requires_workflow_support(self):
+        dependency = self.workflow["stages"][4]["depends_on"][0]
+        dependency["condition"] = {"type": "human_waiver", "waiver_scope": "synthesis"}
+        self.workflow["completion_policy"]["allow_explicit_waiver"] = False
+        self.assertTrue(any("CFG-013" in error for error in self.errors()))
+
+    def test_required_stage_cannot_allow_optional_failure(self):
+        self.workflow["stages"][0]["failure_policy"] = "allow_optional_failure"
+        self.assertTrue(any("CFG-013" in error for error in self.errors()))
+
+    def test_required_stage_cannot_use_optional_only_skip_policy(self):
+        self.workflow["stages"][0]["skip_policy"] = "optional_only"
+        self.assertTrue(any("CFG-013" in error for error in self.errors()))
+
+    def test_explicit_waiver_skip_requires_workflow_support(self):
+        self.workflow["stages"][0]["skip_policy"] = "explicit_waiver"
+        self.workflow["completion_policy"]["allow_explicit_waiver"] = False
+        self.assertTrue(any("CFG-013" in error for error in self.errors()))
+
+    def test_duplicate_stage_dependency_is_rejected(self):
+        self.workflow["stages"][1]["depends_on"].append(
+            copy.deepcopy(self.workflow["stages"][1]["depends_on"][0])
+        )
+        self.assertTrue(any("CFG-006" in error and "duplicate" in error for error in self.errors()))
+
+    def test_stage_requires_requiredness_and_skip_policy(self):
+        for stage in self.workflow["stages"]:
+            stage.pop("required", None)
+            stage.pop("skip_policy", None)
+        errors = self.schema_errors("workflow-v1.schema.json", self.workflow)
+        self.assertTrue(any("required" in error for error in errors))
+        self.assertTrue(any("skip_policy" in error for error in errors))
+
+    def test_checkpoint_requires_versioned_artifact_and_rationale(self):
+        checkpoint = self.workflow["stages"][4]["human_checkpoint"]
+        checkpoint.pop("artifact_ref")
+        checkpoint.pop("rationale_required")
+        errors = self.schema_errors("workflow-v1.schema.json", self.workflow)
+        self.assertTrue(any("artifact_ref" in error for error in errors))
+        self.assertTrue(any("rationale_required" in error for error in errors))
+
+    def test_required_stage_success_cannot_be_disabled(self):
+        self.workflow["completion_policy"]["required_stages_must_succeed"] = False
+        errors = self.schema_errors("workflow-v1.schema.json", self.workflow)
+        self.assertTrue(errors)
+
+    def test_squad_workflow_ref_requires_matching_version(self):
+        self.squad["workflow_ref"] = {
+            "id": self.workflow["id"],
+            "version": "9.9",
+            "path": "./workflow.json",
+        }
+        errors = module.semantic_errors(self.roles, self.squad, self.workflow, self.task)
+        self.assertTrue(any("CFG-005" in error and "version" in error for error in errors))
+
+    def test_squad_cardinality_rejects_min_above_max(self):
+        self.squad["members"][0]["min_participants"] = 5
+        self.squad["members"][0]["max_participants"] = 2
+        self.assertTrue(any("CFG-003" in error for error in self.errors()))
 
     def test_unknown_role_is_rejected(self):
         self.squad["members"][0]["role_id"] = "missing-role"
@@ -55,6 +166,40 @@ class SemanticValidationTests(unittest.TestCase):
     def test_stale_assignment_role_is_rejected(self):
         self.task["assignments"][0]["role_id"] = "domain-specialist-architecture"
         self.assertTrue(any("CFG-002" in e for e in self.errors()))
+
+
+class WorkflowReferencePathTests(unittest.TestCase):
+    def test_bundle_validates_the_workflow_at_workflow_ref_path(self):
+        import contextlib
+        import io
+        import json
+        import shutil
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+
+        from scripts import validate_config
+
+        source = Path(__file__).resolve().parents[1] / "examples" / "technical-design-review"
+        with tempfile.TemporaryDirectory() as temp_dir:
+            bundle = Path(temp_dir)
+            for filename in ("roles.json", "squad.json", "workflow.json"):
+                shutil.copy(source / filename, bundle / filename)
+
+            alternate = json.loads((bundle / "workflow.json").read_text(encoding="utf-8"))
+            del alternate["stages"]
+            (bundle / "workflow-alt.json").write_text(json.dumps(alternate), encoding="utf-8")
+            squad_path = bundle / "squad.json"
+            squad = json.loads(squad_path.read_text(encoding="utf-8"))
+            squad["workflow_ref"]["path"] = "workflow-alt.json"
+            squad_path.write_text(json.dumps(squad), encoding="utf-8")
+
+            errors = io.StringIO()
+            with patch.object(validate_config, "BUNDLE", bundle), contextlib.redirect_stderr(errors):
+                result = validate_config.main()
+
+            self.assertEqual(1, result)
+            self.assertTrue(errors.getvalue())
 
 
 if __name__ == "__main__":

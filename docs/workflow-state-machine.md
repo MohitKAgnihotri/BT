@@ -14,12 +14,13 @@ This document summarizes task and assignment transitions. The authoritative deta
 | running | failed | Unrecoverable error or bounded retry policy exhausted |
 | running | cancelled | Authorized cancellation request |
 | awaiting_review | completed | Decision owner records an outcome |
-| awaiting_review | ready | Decision owner requests another iteration with updated scope |
+| awaiting_review | awaiting_review | Decision owner records `defer`; a later human action is required |
+| awaiting_review | ready | Decision owner requests changes; create a new iteration with updated scope |
 | awaiting_review | cancelled | Authorized cancellation request |
 | failed | ready | Owner explicitly retries after reviewing failure |
 | cancelled | ready | Owner explicitly reopens the task |
 
-A task must not become completed merely because agents finished. Completion requires a human decision record. A rejected or deferred decision can complete a review cycle; it does not imply that a recommendation was accepted.
+A task must not become completed merely because agents finished. Completion requires a human decision record and close-out invariants. `defer` records the decision but leaves the task awaiting review; a later human action must accept/reject, request changes in a new iteration, or cancel. A rejected decision may complete a review cycle; it does not imply that a recommendation was accepted.
 
 ## Assignment lifecycle
 

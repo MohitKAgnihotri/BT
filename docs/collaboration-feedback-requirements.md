@@ -81,7 +81,8 @@ A message is not a constraint because it uses imperative wording. Feedback is no
 ### FR-05 Structured feedback and disposition
 - Record author, recipient/responsible role, target, requested change, rationale, evidence, priority, deadline/condition and required/optional status.
 - Support dispositions: open, accepted, rejected, deferred, needs_clarification, superseded.
-- Track acknowledgement separately from implementation and resolution.
+- Track work status as unacknowledged, acknowledged, in_progress, blocked or resolved, separately from disposition and acknowledgement records.
+- `resolved` requires a linked accepted Resolution for the same feedback; unresolved clarification requests cannot be marked resolved.
 - Allow recipient response with rationale, proposed action, blocker or dispute.
 - Resolution references evidence/artifact version or an authorized rationale for non-code outcomes.
 - Reading or acknowledging feedback cannot mark it resolved.

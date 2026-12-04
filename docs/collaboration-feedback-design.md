@@ -90,7 +90,7 @@ proposed → active → superseded | expired | revoked
 - Hard constraints are evaluated by policy services; soft constraints are preferences/advisories surfaced in context/UI.
 - Scope is explicit: workspace, task, workflow run, assignment, artifact or action/resource.
 - Effective-from and optional effective-until are explicit.
-- Waiver is separate, append-only and authorized, tied to exact scope/policy/expiry. Non-waivable security/safety rules remain non-waivable.
+- Waiver is separate, append-only and authorized, and tied to exact scope/policy. Expiry is optional; when present it is enforced. Non-waivable security/safety rules remain non-waivable.
 - Conflicts are represented and escalated; precedence is deterministic and policy-defined, never inferred from message order.
 
 ### Feedback lifecycle
@@ -101,7 +101,7 @@ Disposition: open, accepted, rejected, deferred, needs_clarification, superseded
 
 Work status: unacknowledged, acknowledged, in_progress, blocked, resolved.
 
-Resolution is a separate record. Resolved requires valid disposition, authorized resolver, evidence/artifact reference or explicit rationale for non-code outcomes, required reviewer/owner verification and satisfaction of workflow gates. A recipient may dispute or propose alternate resolution; configured feedback owner/reviewer accepts resolution when policy requires.
+Resolution is a separate record. `resolved` requires a linked accepted Resolution for that feedback, an authorized resolver, evidence/artifact reference or explicit rationale for non-code outcomes, required reviewer/owner verification and satisfaction of workflow gates. A recipient may dispute or propose alternate resolution; configured feedback owner/reviewer accepts resolution when policy requires.
 
 ### Acknowledgement vocabulary
 

@@ -47,14 +47,16 @@
         ],
         "properties": {
           "reference": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "content_digest": {
             "type": "string",
             "pattern": "^[A-Fa-f0-9]{64}$"
           },
           "source_version": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "captured_at": {
             "type": "string",
@@ -76,7 +78,8 @@
             ]
           },
           "acl_decision_ref": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "transformation_version": {
             "type": "string"

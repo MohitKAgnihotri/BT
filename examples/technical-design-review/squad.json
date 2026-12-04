@@ -71,7 +71,11 @@
       ]
     }
   ],
-  "workflow_ref": "./workflow.json",
+  "workflow_ref": {
+    "id": "technical-design-review-flow",
+    "version": "1.0",
+    "path": "./workflow.json"
+  },
   "execution_defaults": {
     "max_parallel_assignments": 4,
     "default_timeout_seconds": 900,

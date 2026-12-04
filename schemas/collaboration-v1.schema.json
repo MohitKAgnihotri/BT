@@ -407,15 +407,92 @@
               "minimum": 1
             },
             "path": {
-              "type": "string"
+              "type": "string",
+              "minLength": 1
             },
             "symbol": {
-              "type": "string"
+              "type": "string",
+              "minLength": 1
             },
             "object_id": {
-              "type": "string"
+              "type": "string",
+              "minLength": 1
             }
-          }
+          },
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "kind": {
+                    "const": "line_range"
+                  }
+                },
+                "required": [
+                  "kind"
+                ]
+              },
+              "then": {
+                "required": [
+                  "start",
+                  "end"
+                ]
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "section",
+                      "json_pointer"
+                    ]
+                  }
+                },
+                "required": [
+                  "kind"
+                ]
+              },
+              "then": {
+                "required": [
+                  "path"
+                ]
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "kind": {
+                    "const": "symbol"
+                  }
+                },
+                "required": [
+                  "kind"
+                ]
+              },
+              "then": {
+                "required": [
+                  "symbol"
+                ]
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "kind": {
+                    "const": "object"
+                  }
+                },
+                "required": [
+                  "kind"
+                ]
+              },
+              "then": {
+                "required": [
+                  "object_id"
+                ]
+              }
+            }
+          ]
         },
         "anchor_status": {
           "enum": [
@@ -715,8 +792,7 @@
         "scope_ref",
         "reason",
         "issuer",
-        "authority_grant_ref",
-        "expires_at"
+        "authority_grant_ref"
       ],
       "additionalProperties": false
     },
@@ -804,10 +880,11 @@
         },
         "work_status": {
           "enum": [
-            "open",
+            "unacknowledged",
+            "acknowledged",
             "in_progress",
             "blocked",
-            "closed"
+            "resolved"
           ]
         },
         "audience": {
@@ -847,7 +924,7 @@
           "if": {
             "properties": {
               "work_status": {
-                "const": "closed"
+                "const": "resolved"
               }
             },
             "required": [

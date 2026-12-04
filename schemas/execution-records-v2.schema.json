@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://bt.example/schemas/execution-records-v2.schema.json",
   "title": "BT execution records v2",
-  "description": "Versioned run-scoped execution contracts. V1 records remain readable under their original schemas and are not rewritten in place.",
+  "description": "Versioned run-scoped execution contracts. Legacy v1 records are not rewritten; the core-v1 draft was revised before deployment for workspace scoping and is not a deployed-reader compatibility promise.",
   "$defs": {
     "Id": {
       "type": "string",
@@ -65,7 +65,11 @@
             "external",
             "agent_run",
             "role",
+            "workflow_definition",
+            "squad_definition",
             "stage_definition",
+            "handoff_acknowledgement",
+            "stage_skip_waiver",
             "participant",
             "context_snapshot",
             "output_contract"
@@ -82,7 +86,33 @@
           "type": "string",
           "format": "uri"
         }
-      }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "role",
+                  "workflow_definition",
+                  "squad_definition",
+                  "stage_definition",
+                  "artifact",
+                  "output_contract"
+                ]
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "required": [
+              "version"
+            ]
+          }
+        }
+      ]
     },
     "AssignmentV2": {
       "type": "object",
@@ -310,6 +340,7 @@
         },
         "artifact_refs": {
           "type": "array",
+          "minItems": 1,
           "items": {
             "$ref": "#/$defs/Reference"
           }
@@ -359,6 +390,97 @@
           "then": {
             "required": [
               "outcome"
+            ]
+          }
+        }
+      ]
+    },
+    "TaskIterationV2": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "identity",
+        "task_ref",
+        "iteration",
+        "input_snapshot_refs",
+        "scope_snapshot_ref",
+        "created_at"
+      ],
+      "properties": {
+        "identity": {
+          "$ref": "#/$defs/Identity"
+        },
+        "task_ref": {
+          "$ref": "#/$defs/Reference",
+          "allOf": [
+            {
+              "properties": {
+                "kind": {
+                  "const": "task"
+                }
+              },
+              "required": [
+                "kind"
+              ]
+            }
+          ]
+        },
+        "iteration": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "input_snapshot_refs": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/Reference"
+          }
+        },
+        "scope_snapshot_ref": {
+          "$ref": "#/$defs/Reference"
+        },
+        "predecessor_ref": {
+          "$ref": "#/$defs/Reference",
+          "allOf": [
+            {
+              "properties": {
+                "kind": {
+                  "const": "task_iteration"
+                }
+              },
+              "required": [
+                "kind"
+              ]
+            }
+          ]
+        },
+        "delta_refs": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/Reference"
+          }
+        },
+        "created_at": {
+          "$ref": "#/$defs/Timestamp"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "iteration": {
+                "minimum": 2
+              }
+            },
+            "required": [
+              "iteration"
+            ]
+          },
+          "then": {
+            "required": [
+              "predecessor_ref",
+              "delta_refs"
             ]
           }
         }
@@ -485,10 +607,36 @@
           "$ref": "#/$defs/Reference"
         },
         "workflow_definition_ref": {
-          "$ref": "#/$defs/Reference"
+          "$ref": "#/$defs/Reference",
+          "allOf": [
+            {
+              "properties": {
+                "kind": {
+                  "const": "workflow_definition"
+                }
+              },
+              "required": [
+                "kind",
+                "version"
+              ]
+            }
+          ]
         },
         "squad_definition_ref": {
-          "$ref": "#/$defs/Reference"
+          "$ref": "#/$defs/Reference",
+          "allOf": [
+            {
+              "properties": {
+                "kind": {
+                  "const": "squad_definition"
+                }
+              },
+              "required": [
+                "kind",
+                "version"
+              ]
+            }
+          ]
         },
         "status": {
           "enum": [
@@ -502,6 +650,25 @@
             "cancelled"
           ]
         },
+        "participant_refs": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/Reference",
+            "allOf": [
+              {
+                "properties": {
+                  "kind": {
+                    "const": "participant"
+                  }
+                },
+                "required": [
+                  "kind"
+                ]
+              }
+            ]
+          }
+        },
         "config_pins": {
           "type": "object",
           "additionalProperties": false,
@@ -509,20 +676,21 @@
             "workflow_digest",
             "squad_digest",
             "policy_digest",
-            "schema_version"
+            "schema_version",
+            "role_digests"
           ],
           "properties": {
             "workflow_digest": {
               "type": "string",
-              "minLength": 1
+              "pattern": "^[A-Fa-f0-9]{64}$"
             },
             "squad_digest": {
               "type": "string",
-              "minLength": 1
+              "pattern": "^[A-Fa-f0-9]{64}$"
             },
             "policy_digest": {
               "type": "string",
-              "minLength": 1
+              "pattern": "^[A-Fa-f0-9]{64}$"
             },
             "schema_version": {
               "type": "string",
@@ -530,8 +698,13 @@
             },
             "role_digests": {
               "type": "object",
+              "minProperties": 1,
+              "propertyNames": {
+                "pattern": "^[a-z][a-z0-9-]*@[0-9]+\\.[0-9]+(\\.[0-9]+)?$"
+              },
               "additionalProperties": {
-                "type": "string"
+                "type": "string",
+                "pattern": "^[A-Fa-f0-9]{64}$"
               }
             }
           }
@@ -541,6 +714,79 @@
         },
         "completed_at": {
           "$ref": "#/$defs/Timestamp"
+        }
+      }
+    },
+    "StageSkipWaiverV2": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "identity",
+        "workflow_run_ref",
+        "stage_run_ref",
+        "authorized_by",
+        "authorization_decision_ref",
+        "reason",
+        "issued_at",
+        "expires_at",
+        "status"
+      ],
+      "properties": {
+        "identity": {
+          "$ref": "#/$defs/Identity"
+        },
+        "workflow_run_ref": {
+          "$ref": "#/$defs/Reference",
+          "properties": {
+            "kind": {
+              "const": "workflow_run"
+            }
+          }
+        },
+        "stage_run_ref": {
+          "$ref": "#/$defs/Reference",
+          "properties": {
+            "kind": {
+              "const": "stage_run"
+            }
+          }
+        },
+        "authorized_by": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "principal_ref",
+            "actor_type"
+          ],
+          "properties": {
+            "principal_ref": {
+              "type": "string",
+              "minLength": 1
+            },
+            "actor_type": {
+              "const": "human"
+            }
+          }
+        },
+        "authorization_decision_ref": {
+          "type": "string",
+          "minLength": 1
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1
+        },
+        "issued_at": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "expires_at": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "status": {
+          "enum": [
+            "approved",
+            "revoked"
+          ]
         }
       }
     },
@@ -590,11 +836,19 @@
           ]
         },
         "waiver_ref": {
-          "$ref": "#/$defs/Reference"
+          "$ref": "#/$defs/Reference",
+          "properties": {
+            "kind": {
+              "const": "stage_skip_waiver"
+            }
+          }
         },
         "skip_reason": {
           "type": "string",
           "minLength": 1
+        },
+        "waived_at": {
+          "$ref": "#/$defs/Timestamp"
         },
         "created_at": {
           "$ref": "#/$defs/Timestamp"
@@ -637,7 +891,8 @@
               {
                 "required": [
                   "waiver_ref",
-                  "skip_reason"
+                  "skip_reason",
+                  "waived_at"
                 ],
                 "properties": {
                   "skip_policy": {
@@ -731,6 +986,8 @@
         "recipient_ref",
         "purpose",
         "status",
+        "input_refs",
+        "expires_at",
         "created_at"
       ],
       "properties": {
@@ -741,10 +998,34 @@
           "$ref": "#/$defs/Reference"
         },
         "sender_ref": {
-          "$ref": "#/$defs/Reference"
+          "$ref": "#/$defs/Reference",
+          "allOf": [
+            {
+              "properties": {
+                "kind": {
+                  "const": "participant"
+                }
+              },
+              "required": [
+                "kind"
+              ]
+            }
+          ]
         },
         "recipient_ref": {
-          "$ref": "#/$defs/Reference"
+          "$ref": "#/$defs/Reference",
+          "allOf": [
+            {
+              "properties": {
+                "kind": {
+                  "const": "participant"
+                }
+              },
+              "required": [
+                "kind"
+              ]
+            }
+          ]
         },
         "purpose": {
           "type": "string",
@@ -765,6 +1046,28 @@
         "delivery_receipt_ref": {
           "$ref": "#/$defs/Reference"
         },
+        "acknowledgement_ref": {
+          "$ref": "#/$defs/Reference",
+          "allOf": [
+            {
+              "properties": {
+                "kind": {
+                  "const": "handoff_acknowledgement"
+                }
+              },
+              "required": [
+                "kind"
+              ]
+            }
+          ]
+        },
+        "input_refs": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/Reference"
+          }
+        },
         "created_at": {
           "$ref": "#/$defs/Timestamp"
         },
@@ -776,6 +1079,9 @@
         },
         "expires_at": {
           "$ref": "#/$defs/Timestamp"
+        },
+        "expired_at": {
+          "$ref": "#/$defs/Timestamp"
         }
       },
       "allOf": [
@@ -785,7 +1091,8 @@
               "status": {
                 "enum": [
                   "delivered",
-                  "acknowledged"
+                  "acknowledged",
+                  "declined"
                 ]
               }
             },
@@ -797,6 +1104,26 @@
             "required": [
               "delivery_receipt_ref",
               "delivered_at"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "enum": [
+                  "acknowledged",
+                  "declined"
+                ]
+              }
+            },
+            "required": [
+              "status"
+            ]
+          },
+          "then": {
+            "required": [
+              "acknowledgement_ref"
             ]
           }
         },
@@ -816,8 +1143,80 @@
               "acknowledged_at"
             ]
           }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "expired"
+              }
+            },
+            "required": [
+              "status"
+            ]
+          },
+          "then": {
+            "required": [
+              "expired_at"
+            ]
+          }
         }
       ]
+    },
+    "HandoffAcknowledgementV2": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "identity",
+        "handoff_ref",
+        "actor_ref",
+        "response",
+        "recorded_at"
+      ],
+      "properties": {
+        "identity": {
+          "$ref": "#/$defs/Identity"
+        },
+        "handoff_ref": {
+          "$ref": "#/$defs/Reference",
+          "allOf": [
+            {
+              "properties": {
+                "kind": {
+                  "const": "handoff"
+                }
+              },
+              "required": [
+                "kind"
+              ]
+            }
+          ]
+        },
+        "actor_ref": {
+          "$ref": "#/$defs/Reference",
+          "allOf": [
+            {
+              "properties": {
+                "kind": {
+                  "const": "participant"
+                }
+              },
+              "required": [
+                "kind"
+              ]
+            }
+          ]
+        },
+        "response": {
+          "enum": [
+            "accepted",
+            "declined"
+          ]
+        },
+        "recorded_at": {
+          "$ref": "#/$defs/Timestamp"
+        }
+      }
     }
   }
 }

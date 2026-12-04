@@ -308,6 +308,7 @@ class SecurityBoundaryIntegrationTests(unittest.TestCase):
             "principal_ref": principal, "capability": capability, "tool_id": tool,
             "action": action, "target": "doc-1",
             "arguments_digest": ToolGateway.arguments_digest(args),
+            "scope": "task:task-1", "policy_version": "cfm-03/1",
             "requested_at": "2026-12-04T10:00:00Z",
         }
         if approval_ref is not None:
