@@ -87,6 +87,28 @@ class ExecutionContractTests(unittest.TestCase):
         records = {"invocation": [invocation], "AttemptV1": [attempt, second]}
         self.assertTrue(any("duplicate attempt ordinal" in e for e in validate_execution_graph(records)))
 
+    def test_event_rejects_cross_workspace_entity(self):
+        event = {"identity": identity("workflow_event", "e1"),
+                 "entity_ref": ref("task", "t1", workspace="ws-b"),
+                 "event_type": "task.updated", "actor": "service",
+                 "actor_type": "service", "occurred_at": "2026-12-04T00:00:00Z",
+                 "recorded_at": "2026-12-04T00:00:01Z", "correlation_id": "c1",
+                 "causation_id": None, "schema_version": "2.0"}
+        records = {"task": [self.task], "WorkflowEventV2": [event]}
+        self.assertTrue(any("unresolved task reference" in e
+                            for e in validate_execution_graph(records)))
+
+    def test_agent_cannot_author_lifecycle_transition(self):
+        event = {"identity": identity("workflow_event", "e1"),
+                 "entity_ref": ref("task", "task-1"), "event_type": "lifecycle.transition",
+                 "actor": "agent-1", "actor_type": "agent",
+                 "occurred_at": "2026-12-04T00:00:00Z",
+                 "recorded_at": "2026-12-04T00:00:01Z", "correlation_id": "c1",
+                 "causation_id": None, "schema_version": "2.0"}
+        records = {"task": [self.task], "WorkflowEventV2": [event]}
+        self.assertTrue(any("cannot author lifecycle transitions" in e
+                            for e in validate_execution_graph(records)))
+
     def test_delivered_handoff_requires_receipt(self):
         handoff = {"identity": identity("handoff", "h1"),
                    "workflow_run_ref": ref("workflow_run", "r1"),
