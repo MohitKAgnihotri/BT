@@ -2,6 +2,7 @@
 """Validate BT collaboration records and cross-record authority/visibility invariants."""
 from __future__ import annotations
 import json
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 from jsonschema import Draft202012Validator, FormatChecker
@@ -84,6 +85,23 @@ def validate_collaboration_graph(records: dict[str, list[dict[str, Any]]],
                 errors.append(f"{owner}: unresolved {ref['kind']} reference {key}")
         return target
 
+    def audience_narrows(parent: dict[str, Any], child: dict[str, Any]) -> bool:
+        allowed = {
+            "workspace_members": {"workspace_members", "task_participants", "run_participants", "explicit_principals", "review_group"},
+            "task_participants": {"task_participants", "run_participants", "explicit_principals", "review_group"},
+            "run_participants": {"run_participants", "explicit_principals", "review_group"},
+            "explicit_principals": {"explicit_principals"},
+            "review_group": {"review_group"},
+        }
+        if child["scope"] not in allowed[parent["scope"]]:
+            return False
+        if parent["scope"] == "explicit_principals":
+            return (set(child.get("principal_ids", [])) <= set(parent.get("principal_ids", []))
+                    and set(child.get("role_ids", [])) <= set(parent.get("role_ids", [])))
+        if parent["scope"] == "review_group":
+            return child.get("review_group_id") == parent.get("review_group_id")
+        return True
+
     def require_grant(ref: dict[str, Any] | None, capability: str, principal: str,
                       scope_ref: dict[str, Any], owner: str, workspace: str) -> None:
         grant = resolve(ref, "authority_grant", owner, workspace)
@@ -128,22 +146,8 @@ def validate_collaboration_graph(records: dict[str, list[dict[str, Any]]],
                 parent = resolve(record.get("parent_comment_ref"), "comment", owner, workspace)
                 if parent and parent.get("thread_ref") != record["thread_ref"]:
                     errors.append(f"{owner}: parent comment belongs to a different thread")
-                if thread:
-                    parent_aud = thread["audience"]
-                    child_aud = record["audience"]
-                    allowed = {
-                        "workspace_members": {"workspace_members", "task_participants", "run_participants", "explicit_principals", "review_group"},
-                        "task_participants": {"task_participants", "run_participants", "explicit_principals", "review_group"},
-                        "run_participants": {"run_participants", "explicit_principals", "review_group"},
-                        "explicit_principals": {"explicit_principals"},
-                        "review_group": {"review_group"},
-                    }
-                    if child_aud["scope"] not in allowed[parent_aud["scope"]]:
-                        errors.append(f"{owner}: comment audience cannot broaden its thread")
-                    if parent_aud["scope"] == "explicit_principals" and not set(child_aud.get("principal_ids", [])) <= set(parent_aud.get("principal_ids", [])):
-                        errors.append(f"{owner}: comment audience principals exceed thread audience")
-                    if parent_aud["scope"] == "review_group" and child_aud.get("review_group_id") != parent_aud.get("review_group_id"):
-                        errors.append(f"{owner}: comment audience review group differs from thread")
+                if thread and not audience_narrows(thread["audience"], record["audience"]):
+                    errors.append(f"{owner}: comment audience cannot broaden its thread")
                 resolve(record.get("target_ref"), {"task", "workflow_run", "assignment", "artifact", "finding", "decision", "evidence"}, owner, workspace)
                 if record["author"]["actor_type"] == "agent":
                     resolve(record["author"]["participant_binding_ref"], "participant_binding", owner, workspace)
@@ -174,6 +178,8 @@ def validate_collaboration_graph(records: dict[str, list[dict[str, Any]]],
                                   record["revoked_by"]["principal_id"], record["scope_ref"], owner, workspace)
                 if record["kind"] == "hard" and record["enforcement_mode"] not in {"deny", "require"}:
                     errors.append(f"{owner}: hard constraint must use deny/require")
+                if record["kind"] == "soft" and record["enforcement_mode"] not in {"warn", "advisory"}:
+                    errors.append(f"{owner}: soft constraint must use warn/advisory")
                 if record.get("effective_until") and record["effective_until"] <= record["effective_from"]:
                     errors.append(f"{owner}: effective_until must be later than effective_from")
             elif collection == "ConstraintWaiver":
@@ -185,11 +191,25 @@ def validate_collaboration_graph(records: dict[str, list[dict[str, Any]]],
                     errors.append(f"{owner}: constraint is non-waivable")
                 if constraint and constraint["scope_ref"] != record["scope_ref"]:
                     errors.append(f"{owner}: waiver scope differs from constraint scope")
+                expires = datetime.fromisoformat(record["expires_at"].replace("Z", "+00:00"))
+                created = datetime.fromisoformat(record["created_at"].replace("Z", "+00:00"))
+                if expires <= created:
+                    errors.append(f"{owner}: waiver expiry must be later than creation")
+                if constraint and constraint.get("effective_until"):
+                    constraint_end = datetime.fromisoformat(constraint["effective_until"].replace("Z", "+00:00"))
+                    if expires > constraint_end:
+                        errors.append(f"{owner}: waiver cannot outlive its constraint")
                 if record["issuer"]["actor_type"] == "agent":
                     errors.append(f"{owner}: agents cannot issue waivers")
             elif collection == "Feedback":
-                resolve(record["origin_ref"], {"comment", "finding", "decision", "artifact", "task"}, owner, workspace)
+                origin = resolve(record["origin_ref"], {"comment", "finding", "decision", "artifact", "task"}, owner, workspace)
                 resolve(record["target_ref"], {"comment", "finding", "artifact", "task", "assignment", "decision"}, owner, workspace)
+                if origin and origin.get("identity", {}).get("entity_type") == "comment":
+                    if not audience_narrows(origin["audience"], record["audience"]):
+                        errors.append(f"{owner}: feedback audience cannot broaden its origin comment")
+                if record["author"]["actor_type"] == "agent":
+                    resolve(record["author"]["participant_binding_ref"], "participant_binding", owner, workspace)
+                    resolve(record["author"]["invocation_ref"], "invocation", owner, workspace)
                 if record["disposition"] != "open":
                     disposition_actor = record.get("disposition_actor")
                     if not disposition_actor:
@@ -224,8 +244,8 @@ def validate_collaboration_graph(records: dict[str, list[dict[str, Any]]],
                         errors.append(f"{owner}: agents cannot accept feedback resolution")
                     require_grant(record.get("authority_grant_ref"), "feedback.resolve",
                                   record["resolver"]["principal_id"], record["feedback_ref"], owner, workspace)
-                    if not record.get("evidence_refs"):
-                        errors.append(f"{owner}: accepted resolution requires evidence")
+                    if not record.get("evidence_refs") and not record.get("verified_by_principal_id"):
+                        errors.append(f"{owner}: accepted resolution requires evidence or verified non-code rationale")
             elif collection == "ReviewSession":
                 resolve(record["scope_ref"], {"task", "workflow_run", "assignment"}, owner, workspace)
                 release = resolve(record.get("release_ref"), "review_release", owner, workspace)
