@@ -24,8 +24,8 @@ class CollaborationContractTests(unittest.TestCase):
         self.constraint = {**base("constraint", "x1"), "scope_ref": ref("task", "task1"),
                            "statement": "Do not change public API", "kind": "hard",
                            "enforcement_mode": "deny", "issuer": actor(), "status": "active",
-                           "authority_grant_ref": ref("authority_grant", "g1"), "waivable": False,
-                           "effective_from": "2026-12-04T10:00:00Z"}
+                           "authority_grant_ref": ref("authority_grant", "g1"), "activated_by": actor(),
+                           "waivable": False, "effective_from": "2026-12-04T10:00:00Z"}
 
     def test_schema_valid(self):
         self.assertEqual("BT collaboration records v1", load_schema()["title"])
@@ -48,6 +48,11 @@ class CollaborationContractTests(unittest.TestCase):
         invalid = copy.deepcopy(self.comment); invalid["thread_ref"] = ref("conversation_thread", "t1", workspace="ws-b")
         errors = validate_collaboration_graph({"ConversationThread": [self.thread], "Comment": [invalid]})
         self.assertTrue(any("crosses workspace" in error for error in errors))
+    def test_comment_cannot_broaden_restricted_thread(self):
+        thread = copy.deepcopy(self.thread); thread["audience"] = {"scope": "task_participants"}
+        comment = copy.deepcopy(self.comment)
+        errors = validate_collaboration_graph({"ConversationThread": [thread], "Comment": [comment]})
+        self.assertTrue(any("cannot broaden" in error for error in errors))
     def test_missing_parent_rejected(self):
         invalid = copy.deepcopy(self.comment); invalid["parent_comment_ref"] = ref("comment", "missing")
         errors = validate_collaboration_graph({"ConversationThread": [self.thread], "Comment": [invalid]})
@@ -69,11 +74,15 @@ class CollaborationContractTests(unittest.TestCase):
         feedback = {**base("feedback", "f1"), "origin_ref": ref("comment", "c1"),
                     "target_ref": ref("task", "task1"), "author": actor(), "requested_change": "Fix",
                     "recipient": {"principal_id": "dev"}, "priority": "high", "required": True,
-                    "disposition": "accepted", "work_status": "closed", "audience": {"scope": "task_participants"},
-                    "resolution_ref": ref("resolution", "r1")}
+                    "disposition": "accepted", "disposition_actor": actor(),
+                    "disposition_grant_ref": ref("authority_grant", "fdg"), "work_status": "closed",
+                    "audience": {"scope": "task_participants"}, "resolution_ref": ref("resolution", "r1")}
         resolution = {**base("resolution", "r1"), "feedback_ref": ref("feedback", "f1"),
                       "status": "proposed", "resolver": actor(), "rationale": "Done"}
-        errors = validate_collaboration_graph({"Feedback": [feedback], "Resolution": [resolution]})
+        grant = {**base("authority_grant", "fdg"), "subject_principal_id": "alice",
+                 "capability": "feedback.disposition", "scope_ref": ref("feedback", "f1"),
+                 "granted_by": "owner", "status": "active"}
+        errors = validate_collaboration_graph({"Feedback": [feedback], "Resolution": [resolution], "AuthorityGrant": [grant]})
         self.assertTrue(any("accepted resolution" in error for error in errors))
     def test_accepted_resolution_requires_evidence_and_grant(self):
         resolution = {**base("resolution", "r1"), "feedback_ref": ref("feedback", "f1"),
