@@ -228,3 +228,34 @@ class TurnVersionTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn(1, versions, "initial turn output must be attributed to v1")
         self.assertIn(2, versions, "post-edit reassessment must be attributed to v2")
         await workspace.close()
+
+class StaleEditTests(unittest.IsolatedAsyncioTestCase):
+    async def test_stale_proposal_cannot_overwrite_newer_spec(self):
+        workspace = make_workspace()
+        workspace.start()
+        await workspace.wait_idle()
+        proposal = next(m for m in workspace.messages if m.edit)
+        workspace.edit_spec(SPEC + "\nhuman addition\n")
+        with self.assertRaises(ValueError):
+            workspace.resolve_edit(proposal.id, "applied")
+        self.assertEqual("pending", proposal.edit_status)
+        self.assertIn("human addition", workspace.spec.markdown)
+        workspace.resolve_edit(proposal.id, "rejected")
+        self.assertEqual("rejected", proposal.edit_status)
+        await workspace.close()
+
+    def test_oversized_edit_is_dropped_not_truncated(self):
+        big = "x" * (4000 * 12 + 10)
+        items = parse_agent_messages(
+            '{"messages": [{"kind": "proposal", "body": "y", "edit": "' + big + '"}]}')
+        self.assertIsNone(items[0]["edit"])
+
+    async def test_report_shows_proposal_disposition(self):
+        workspace = make_workspace()
+        workspace.start()
+        await workspace.wait_idle()
+        proposal = next(m for m in workspace.messages if m.edit)
+        workspace.resolve_edit(proposal.id, "rejected")
+        report = render_workspace_report(workspace)
+        self.assertIn("edit rejected", report)
+        await workspace.close()

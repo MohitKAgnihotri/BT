@@ -159,7 +159,7 @@ def parse_agent_messages(text: str) -> list[dict[str, Any]]:
                 "body": body[:_MAX_BODY_CHARACTERS],
                 "section": section,
                 "replies_to": replies_to,
-                "edit": edit[:_MAX_BODY_CHARACTERS * 12] if edit else None,
+                "edit": edit if edit and len(edit) <= _MAX_BODY_CHARACTERS * 12 else None,
             })
         if messages:
             return messages
@@ -339,6 +339,10 @@ class Workspace:
             raise ValueError("unknown edit proposal")
         if message.edit_status != "pending":
             raise ValueError("edit proposal already resolved")
+        if outcome == "applied" and message.spec_version != self.spec.version:
+            raise ValueError(
+                f"proposal is based on spec v{message.spec_version} but the spec is now "
+                f"v{self.spec.version}; ask {message.author} to re-propose against the current spec")
         message.edit_status = outcome
         if outcome == "applied":
             note = f"Applied proposal by {message.author}: {message.body.splitlines()[0][:80]}"
@@ -568,9 +572,10 @@ def render_workspace_report(workspace: Workspace) -> str:
         lines.extend(["", f"### {_escape_markdown(section)}: {_escape_markdown(thread['title'])}",
                       ""])
         for message in workspace.thread_messages(thread["id"]):
+            disposition = f", edit {message.edit_status}" if message.edit is not None else ""
             lines.append(
                 f"- **{_escape_markdown(message.author)}** ({_escape_markdown(message.kind)}, "
-                f"spec v{message.spec_version}):"
+                f"spec v{message.spec_version}{disposition}):"
             )
             lines.extend(["", _inert_output(message.body.strip()), ""])
     lines.extend(["", "## Human decision", ""])
