@@ -16,6 +16,8 @@ Parent: [#3 — Milestone 3: Squad, role and workflow model](https://github.com/
 | M3-06 Semantic validation | [#9](https://github.com/MohitKAgnihotri/BT/issues/9) | Cross-reference and graph validation rules |
 | M3-07 Review and baseline | [#10](https://github.com/MohitKAgnihotri/BT/issues/10) | Reviewed, versioned design baseline |
 
+These issues track refinement, validation and acceptance; an initial draft alone does not mean the work item is complete.
+
 ## Design baseline review
 
 Parent: [#12 — Design baseline review](https://github.com/MohitKAgnihotri/BT/issues/12)
