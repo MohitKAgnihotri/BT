@@ -70,6 +70,9 @@ Engineering decisions often require several kinds of expertise, evidence from di
 ### Collaboration and feedback
 - [Collaboration and feedback requirements](docs/collaboration-feedback-requirements.md)
 - [Collaboration and feedback architecture](docs/collaboration-feedback-design.md)
+- [Collaboration authority and visibility decisions](docs/collaboration-feedback-authority-visibility.md)
+- [Collaboration record schema](schemas/collaboration-v1.schema.json)
+- [Collaboration semantic validator](scripts/validate_collaboration_contracts.py)
 
 ### Schemas and examples
 - [Core contracts](schemas/core-v1.schema.json)
