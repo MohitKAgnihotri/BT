@@ -82,6 +82,8 @@ class Message:
     spec_version: int
     created_at: str
     mentions: list[str] = field(default_factory=list)
+    edit: str | None = None
+    edit_status: str | None = None
 
 
 @dataclass
@@ -148,11 +150,15 @@ def parse_agent_messages(text: str) -> list[dict[str, Any]]:
             kind = item.get("kind") if item.get("kind") in MESSAGE_KINDS else "comment"
             section = item.get("section") if isinstance(item.get("section"), str) else None
             replies_to = item.get("replies_to") if isinstance(item.get("replies_to"), str) else None
+            edit = item.get("edit")
+            if kind != "proposal" or not isinstance(edit, str) or not edit.strip():
+                edit = None
             messages.append({
                 "kind": kind,
                 "body": body[:_MAX_BODY_CHARACTERS],
                 "section": section,
                 "replies_to": replies_to,
+                "edit": edit[:_MAX_BODY_CHARACTERS * 12] if edit else None,
             })
         if messages:
             return messages
@@ -160,7 +166,7 @@ def parse_agent_messages(text: str) -> list[dict[str, Any]]:
     if not stripped:
         return []
     return [{"kind": "comment", "body": stripped[:_MAX_BODY_CHARACTERS], "section": None,
-             "replies_to": None}]
+             "replies_to": None, "edit": None}]
 
 
 class Workspace:
@@ -257,7 +263,8 @@ class Workspace:
         return thread
 
     def _add_message(self, author: str, kind: str, body: str, *, section: str | None = None,
-                     replies_to: str | None = None, thread_id: str | None = None) -> Message:
+                     replies_to: str | None = None, thread_id: str | None = None,
+                     edit: str | None = None) -> Message:
         if thread_id is not None and thread_id in self.threads:
             thread = self.threads[thread_id]
         else:
@@ -267,6 +274,9 @@ class Workspace:
         mentions = [m for m in _MENTION.findall(body) if m in self.roles]
         message = Message(_short_id(), thread.id, author, kind, body, thread.section, replies_to,
                           self.spec.version, _now(), mentions)
+        if edit and kind == "proposal":
+            message.edit = edit
+            message.edit_status = "pending"
         self.messages.append(message)
         self._emit("message_posted", message=asdict(message))
         return message
@@ -313,6 +323,26 @@ class Workspace:
             if agent_id != "synthesizer":
                 self._schedule(agent_id, "reassess")
         return version
+
+    def resolve_edit(self, message_id: str, outcome: str) -> Message:
+        """The human applies or rejects an agent's proposed spec edit.
+
+        Applying creates a new spec version in the human's name: agents propose,
+        the human decides.
+        """
+        if outcome not in {"applied", "rejected"}:
+            raise ValueError("outcome must be applied or rejected")
+        message = next((m for m in self.messages if m.id == message_id), None)
+        if message is None or message.edit is None:
+            raise ValueError("unknown edit proposal")
+        if message.edit_status != "pending":
+            raise ValueError("edit proposal already resolved")
+        message.edit_status = outcome
+        if outcome == "applied":
+            note = f"Applied proposal by {message.author}: {message.body.splitlines()[0][:80]}"
+            self.edit_spec(message.edit, note=note)
+        self._emit("edit_resolved", message_id=message_id, outcome=outcome)
+        return message
 
     def record_decision(self, outcome: str, rationale: str) -> Decision:
         if outcome not in DECISION_OUTCOMES:
@@ -387,7 +417,7 @@ class Workspace:
                         thread_id = default_thread
                     self._add_message(agent_id, item["kind"], item["body"],
                                       section=item["section"], replies_to=item["replies_to"],
-                                      thread_id=thread_id)
+                                      thread_id=thread_id, edit=item.get("edit"))
                 self._emit("agent_turn_completed", participant=agent_id, turn=turn_id)
                 self._set_status(agent_id, "idle")
 
@@ -438,6 +468,10 @@ class Workspace:
             "Respond ONLY with a JSON object: {\"messages\": [{\"kind\": one of "
             f"{sorted(MESSAGE_KINDS)}, \"section\": exact spec heading or null, "
             "\"replies_to\": message id or null, \"body\": concise Markdown}]}. "
+            "When you propose a concrete spec change, use kind \"proposal\" and include \"edit\": "
+            "the complete replacement spec Markdown (copy the current spec and change only what "
+            "your proposal needs). Use this sparingly — at most one proposal per turn. "
+            "The human decides whether to apply it; you never edit the spec yourself. "
             f"Post at most {_MAX_AGENT_MESSAGES_PER_TURN} messages. Use @agent-id to ask another "
             "participant directly. Quote short spec excerpts as unverified evidence. Never make "
             "the human's decision.\n"

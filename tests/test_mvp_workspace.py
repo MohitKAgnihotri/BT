@@ -160,3 +160,39 @@ class ParserTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class EditProposalTests(unittest.IsolatedAsyncioTestCase):
+    async def test_apply_and_reject_edit_proposals(self):
+        workspace = make_workspace()
+        workspace.start()
+        await workspace.wait_idle()
+
+        proposals = [m for m in workspace.messages if m.edit]
+        self.assertTrue(proposals, "demo agent should emit an edit proposal")
+        proposal = proposals[0]
+        self.assertEqual("pending", proposal.edit_status)
+
+        workspace.resolve_edit(proposal.id, "applied")
+        self.assertEqual("applied", proposal.edit_status)
+        self.assertEqual(2, workspace.spec.version)
+        self.assertIn("Acceptance criteria", workspace.spec.markdown)
+        with self.assertRaises(ValueError):
+            workspace.resolve_edit(proposal.id, "rejected")
+        await workspace.close()
+
+    async def test_rejected_edit_leaves_spec_unchanged(self):
+        workspace = make_workspace()
+        workspace.start()
+        await workspace.wait_idle()
+        proposal = next(m for m in workspace.messages if m.edit)
+        workspace.resolve_edit(proposal.id, "rejected")
+        self.assertEqual(1, workspace.spec.version)
+        self.assertEqual("rejected", proposal.edit_status)
+        await workspace.close()
+
+    def test_parser_only_accepts_edits_on_proposals(self):
+        payload = ('{"messages": [{"kind": "finding", "body": "x", "edit": "evil"},'
+                   '{"kind": "proposal", "body": "y", "edit": "# New spec"}]}')
+        items = parse_agent_messages(payload)
+        self.assertIsNone(items[0]["edit"])
+        self.assertEqual("# New spec", items[1]["edit"])
