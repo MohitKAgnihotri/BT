@@ -1,7 +1,9 @@
 # Collaboration and feedback requirements
 
 > Status: Proposed · Version: 0.1 · 2026-12-04  
-> Design companion: [Collaboration and feedback architecture](collaboration-feedback-design.md)
+ > Design companion: [Collaboration and feedback architecture](collaboration-feedback-design.md)  
+> Contract decisions: [Authority and visibility](collaboration-feedback-authority-visibility.md)  
+> Executable contract: [Schema](../schemas/collaboration-v1.schema.json) · [Semantic validator](../scripts/validate_collaboration_contracts.py)
 
 ## 1. Purpose and goals
 
@@ -180,14 +182,27 @@ Foundational contract work: taxonomy, ownership, schemas, reference validation, 
 
 Later implementation: human UI, streaming/presence, notifications/integrations, persistence/indexing/transport and runtime integration tests.
 
-## 9. Open design-review questions
+## 9. Resolved first-contract decisions
 
-1. Are workspace-wide discussions needed, or must durable comments always target a task/artifact?
-2. Which roles may issue hard constraints? Can workspace policy delegate this authority?
-3. Can feedback be accepted-for-action without a named recipient?
-4. Which data classes may be sent to provider-hosted runtimes?
+The first implementation defaults are defined in [Collaboration authority and visibility decisions](collaboration-feedback-authority-visibility.md):
+
+- Workspace-wide discussion is allowed for non-sensitive coordination; task/run/assignment/artifact discussion is participant-scoped.
+- Governance permissions are explicit capability grants bound to a principal and exact scope. Membership and task ownership alone do not grant policy authority.
+- Agents may propose constraints and feedback but cannot activate hard constraints, waive policy, release blind reviews or accept final resolution.
+- Reviewers submit isolated first-pass reviews. The default release condition is all assigned reviewers submitted; early release requires an explicit chair-release policy and authority grant.
+- Feedback disposition, acknowledgement, work progress and evidence-backed resolution are separate records/states.
+- Provider-hosted agent context is deny-by-default until a data-classification/provider/deployment policy explicitly permits export.
+- First-pilot anchors include task, assignment, workflow run, artifact, finding, decision and evidence. Fine-grained code/document locators remain version-pinned opaque anchors.
+- Notification delivery is deferred; any future notification must enforce the same ACL as the source record.
+
+## 10. Remaining design-review questions
+
+1. Should delegated constraint authority require explicit per-workspace opt-in, or be available by default to workspace policy owners?
+2. Should task owners be eligible for feedback-resolution authority by default, or must it always be separately granted?
+3. Should agent-context export policy be configurable by data classification, provider and deployment region?
+4. Should external guest principals be supported in the first deployment?
 5. What retention/deletion policy applies to comments, attachments, events and summaries?
-6. Which anchors are required for the pilot: task/assignment/artifact/finding only, or document/code anchors too?
+6. Should the pilot add first-class document-section and code-symbol anchors beyond opaque version-pinned locators?
 7. What is the minimum useful notification model?
 
-Unresolved deployment choices do not weaken the invariants above.
+These questions do not weaken the authority, least-privilege or review-isolation invariants.
