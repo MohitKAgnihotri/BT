@@ -6,7 +6,7 @@
   "members": [
     {
       "slot_id": "coordinator",
-      "role_ref": "./roles.json#coordinator-planner",
+      "role_id": "coordinator-planner",
       "role_version": "1.0",
       "required": true,
       "min_participants": 1,
@@ -17,7 +17,7 @@
     },
     {
       "slot_id": "architecture",
-      "role_ref": "./roles.json#architecture-specialist",
+      "role_id": "architecture-specialist",
       "role_version": "1.0",
       "required": true,
       "min_participants": 1,
@@ -28,7 +28,7 @@
     },
     {
       "slot_id": "implementation",
-      "role_ref": "./roles.json#implementation-specialist",
+      "role_id": "implementation-specialist",
       "role_version": "1.0",
       "required": true,
       "min_participants": 1,
@@ -39,7 +39,7 @@
     },
     {
       "slot_id": "risk",
-      "role_ref": "./roles.json#risk-reviewer",
+      "role_id": "risk-reviewer",
       "role_version": "1.0",
       "required": true,
       "min_participants": 1,
@@ -50,7 +50,7 @@
     },
     {
       "slot_id": "critic",
-      "role_ref": "./roles.json#independent-critic",
+      "role_id": "independent-critic",
       "role_version": "1.0",
       "required": true,
       "min_participants": 1,
@@ -61,7 +61,7 @@
     },
     {
       "slot_id": "synthesizer",
-      "role_ref": "./roles.json#synthesizer",
+      "role_id": "synthesizer",
       "role_version": "1.0",
       "required": true,
       "min_participants": 1,

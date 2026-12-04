@@ -1,0 +1,100 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "BT context snapshot manifest v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "workspace_id",
+    "captured_at",
+    "items",
+    "digest",
+    "policy_version"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "workspace_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "captured_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "digest": {
+      "type": "string",
+      "pattern": "^[A-Fa-f0-9]{64}$"
+    },
+    "policy_version": {
+      "type": "string",
+      "minLength": 1
+    },
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "reference",
+          "content_digest",
+          "source_version",
+          "classification",
+          "trust_label",
+          "acl_decision_ref"
+        ],
+        "properties": {
+          "reference": {
+            "type": "string"
+          },
+          "content_digest": {
+            "type": "string",
+            "pattern": "^[A-Fa-f0-9]{64}$"
+          },
+          "source_version": {
+            "type": "string"
+          },
+          "captured_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "classification": {
+            "enum": [
+              "public",
+              "internal",
+              "confidential",
+              "restricted"
+            ]
+          },
+          "trust_label": {
+            "enum": [
+              "trusted",
+              "untrusted",
+              "unknown"
+            ]
+          },
+          "acl_decision_ref": {
+            "type": "string"
+          },
+          "transformation_version": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "excluded_refs": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "truncation": {
+      "type": "object"
+    },
+    "metadata": {
+      "type": "object"
+    }
+  }
+}

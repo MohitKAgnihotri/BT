@@ -18,7 +18,7 @@
     {
       "id": "assignment:architecture",
       "task_id": "task:design-review:001",
-      "role_id": "domain-specialist-architecture",
+      "role_id": "architecture-specialist",
       "role_version": "1.0",
       "question": "Does the design satisfy its stated requirements and fit the existing architecture?",
       "status": "pending",
@@ -31,7 +31,7 @@
     {
       "id": "assignment:implementation",
       "task_id": "task:design-review:001",
-      "role_id": "domain-specialist-implementation",
+      "role_id": "implementation-specialist",
       "role_version": "1.0",
       "question": "What implementation, testing and maintenance risks are present?",
       "status": "pending",
@@ -44,7 +44,7 @@
     {
       "id": "assignment:risk",
       "task_id": "task:design-review:001",
-      "role_id": "risk-security-reviewer",
+      "role_id": "risk-reviewer",
       "role_version": "1.0",
       "question": "What trust-boundary, privacy, security and operational failure modes need controls?",
       "status": "pending",

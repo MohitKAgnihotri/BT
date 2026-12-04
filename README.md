@@ -1,6 +1,6 @@
 # BT — AI Engineering Decision Platform
 
-> **Status:** Early design proposal · **Version:** 0.2 · **Last updated:** 2026-12-04
+> **Status:** Early design proposal · **Version:** 0.3 · **Last updated:** 2026-12-04
 
 BT is a model-agnostic, extensible platform proposal in which configurable AI agents help engineering teams investigate problems, develop options, challenge assumptions and produce traceable decisions—with people retaining authority.
 
@@ -39,6 +39,12 @@ Engineering decisions often require several kinds of expertise, evidence from di
 - [Agent framework](docs/agent-framework.md)
 - [Core domain contracts](docs/contracts.md)
 - [Task workflow state machine](docs/workflow-state-machine.md)
+- [Lifecycle semantics](docs/lifecycle-semantics.md)
+- [Execution and context model](docs/execution-and-context-model.md)
+- [Security and data governance](docs/security-and-data-governance.md)
+- [Evaluation and reproducibility](docs/evaluation-model.md)
+- [Design review report](docs/design-review-report.md)
+- [Review rule catalogue](docs/review-rule-catalogue.md)
 - [Model/provider neutrality ADR](docs/decisions/0001-model-and-provider-neutrality.md)
 
 ### Milestone 3 — Squad, role and workflow model
@@ -52,8 +58,9 @@ Engineering decisions often require several kinds of expertise, evidence from di
 ### Schemas and examples
 - [Core contracts](schemas/core-v1.schema.json)
 - [Role definition](schemas/role-v1.schema.json)
+- [Role catalogue](schemas/role-catalog-v1.schema.json)
 - [Squad definition](schemas/squad-v1.schema.json)
-- [Workflow definition](schemas/workflow-v1.schema.json)
+- [Workflow definition](schemas/workflow-v1.schema.json)\n- [Invocation record](schemas/invocation-v1.schema.json)\n- [Message envelope](schemas/message-v1.schema.json)\n- [Tool request](schemas/tool-request-v1.schema.json)\n- [Context snapshot](schemas/context-snapshot-v1.schema.json)
 - [Technical design review configuration](examples/technical-design-review/)
 
 These documents and schemas are proposed design baselines, not yet production compatibility promises.
@@ -66,6 +73,18 @@ These documents and schemas are proposed design baselines, not yet production co
 - Replacing issue trackers, source control or engineering judgement.
 - Treating a majority vote among agents as a decision.
 - Starting with a distributed microservice architecture before validating a real workflow.
+
+## Validate the reference configuration
+
+Install development dependencies and run the deterministic schema/semantic checks:
+
+```bash
+python -m pip install -r requirements-dev.txt
+python scripts/validate_config.py
+python -m unittest discover -s tests -v
+```
+
+CI runs these checks for pull requests and pushes to `main`.
 
 ## How to contribute
 
@@ -94,12 +113,23 @@ Design status vocabulary: **Proposed**, **Accepted**, **Superseded** and **Rejec
 │   ├── configuration-validation.md
 │   ├── milestone-3-plan.md
 │   ├── work-items.md
+│   ├── design-review-report.md
+│   ├── lifecycle-semantics.md
+│   ├── execution-and-context-model.md
+│   ├── security-and-data-governance.md
+│   ├── evaluation-model.md
+│   └── review-rule-catalogue.md
 │   └── decisions/
 ├── schemas/
 │   ├── core-v1.schema.json
 │   ├── role-v1.schema.json
+│   ├── role-catalog-v1.schema.json
 │   ├── squad-v1.schema.json
 │   └── workflow-v1.schema.json
+├── scripts/
+│   └── validate_config.py
+├── tests/
+│   └── test_validate_config.py
 └── examples/
     └── technical-design-review/
         ├── roles.json
