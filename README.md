@@ -1,6 +1,6 @@
 # BT — AI Engineering Decision Platform
 
-> **Status:** Early design proposal · **Version:** 0.2 · **Last updated:** 2026-12-04
+> **Status:** Early design proposal · **Version:** 0.3 · **Last updated:** 2026-12-04
 
 BT is a model-agnostic, extensible platform proposal in which configurable AI agents help engineering teams investigate problems, develop options, challenge assumptions and produce traceable decisions—with people retaining authority.
 
