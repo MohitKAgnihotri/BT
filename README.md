@@ -1,71 +1,80 @@
 # BT — AI Engineering Decision Platform
 
-> **Status:** Early design proposal · **Version:** 0.1 · **Last updated:** 2026-12-04
+> **Status:** Early design proposal · **Version:** 0.2 · **Last updated:** 2026-12-04
 
-BT is a working proposal for a model-agnostic, extensible platform in which configurable AI agents help engineering teams investigate problems, develop options, challenge assumptions, and produce traceable decisions—with people retaining authority.
+BT is a model-agnostic, extensible platform proposal in which configurable AI agents help engineering teams investigate problems, develop options, challenge assumptions and produce traceable decisions—with people retaining authority.
 
-The repository is the source of truth for the evolving design. It is intentionally starting with concepts and contracts rather than committing prematurely to a framework, model provider, or user interface.
+The repository is the source of truth for the evolving design. It starts with domain concepts and contracts rather than committing prematurely to a framework, model provider, database or UI.
 
 ## Why this exists
 
-Engineering decisions often require several kinds of expertise, evidence from different systems, explicit trade-offs, and review by accountable people. A single assistant can help, but it is difficult to inspect how conclusions were reached, preserve meaningful disagreement, or reuse a decision process across domains.
-
-BT explores a structured way to compose specialist agents around a shared task, evidence base, and decision record.
+Engineering decisions often require several kinds of expertise, evidence from different systems, explicit trade-offs and review by accountable people. BT explores a structured way to compose specialist roles around a shared task, evidence base and human-owned decision record.
 
 ## Design principles
 
-1. **Human authority:** agents advise and execute only within explicitly granted permissions; accountable people own consequential decisions.
+1. **Human authority:** agents advise and execute only within explicitly granted permissions.
 2. **Model/provider neutrality:** models are replaceable capabilities, not the architecture.
-3. **Explicit roles and contracts:** agent responsibilities, inputs, outputs, tools, and limits are declared.
-4. **Evidence before confidence:** material claims should link to sources, observations, or reproducible work.
-5. **Constructive disagreement:** conflicting analyses remain visible; synthesis must not erase dissent.
-6. **Traceability:** preserve task context, prompts/configuration versions, evidence, agent contributions, reviews, and decisions.
-7. **Least privilege:** tools and integrations receive only the access required for a task.
-8. **Incremental adoption:** useful workflows should work without requiring every proposed integration.
+3. **Explicit contracts:** roles, inputs, outputs, tools and limits are declared.
+4. **Evidence before confidence:** material claims link to sources or reproducible work.
+5. **Constructive disagreement:** synthesis preserves conflicting analyses and dissent.
+6. **Traceability:** configuration versions, evidence, contributions, reviews and decisions are retained.
+7. **Least privilege:** tools receive only the access required for a task.
+8. **Incremental adoption:** validate useful workflows before expanding infrastructure.
 
-## Current proposal
+## Current design
 
 - A task/workspace is the unit of collaboration.
-- An orchestrator coordinates configured agents through explicit workflow stages.
-- Specialist agents investigate bounded questions and return structured findings.
-- A critic/reviewer challenges assumptions, evidence quality, risks, and alternatives.
-- A synthesis step produces options, trade-offs, unresolved questions, and a proposed decision.
-- A human decision owner accepts, rejects, or requests further work.
-- An append-only activity/evidence history makes the outcome reviewable.
-- External knowledge systems (for example, Confluence) are adapters, not foundational dependencies.
+- Core domain records define tasks, assignments, findings, evidence, artifacts, decisions and workflow events.
+- A **role** is a reusable responsibility contract, not a model or runtime.
+- A **squad** is a versioned composition of named role slots.
+- A **workflow** is a declarative graph of stages, dependencies and human checkpoints.
+- Runtime/provider selection is bound per execution, not embedded in reusable definitions.
+- A human decision owner—not an agent vote—owns consequential outcomes.
 
 ## Documentation
 
+### Foundation
 - [Vision and scope](docs/vision.md)
 - [Architecture and component boundaries](docs/architecture.md)
-- [Agent framework and role contracts](docs/agent-framework.md)
+- [Agent framework](docs/agent-framework.md)
 - [Core domain contracts](docs/contracts.md)
-- [Workflow state machine](docs/workflow-state-machine.md)
-- [Roadmap](docs/roadmap.md)
-- [Architecture decision records](docs/decisions/0001-model-and-provider-neutrality.md)
-- [Core JSON Schema definitions](schemas/core-v1.schema.json)
-- [Technical design review example](examples/technical-design-review.json)
+- [Task workflow state machine](docs/workflow-state-machine.md)
+- [Model/provider neutrality ADR](docs/decisions/0001-model-and-provider-neutrality.md)
 
-These documents are proposals, not commitments to a specific implementation stack.
+### Milestone 3 — Squad, role and workflow model
+- [Squad model](docs/squad-model.md)
+- [Role model](docs/role-model.md)
+- [Workflow definition model](docs/workflow-definition.md)
+- [Milestone 3 plan](docs/milestone-3-plan.md)
+- [Work-item index](docs/work-items.md)
+
+### Schemas and examples
+- [Core contracts](schemas/core-v1.schema.json)
+- [Role definition](schemas/role-v1.schema.json)
+- [Squad definition](schemas/squad-v1.schema.json)
+- [Workflow definition](schemas/workflow-v1.schema.json)
+- [Technical design review configuration](examples/technical-design-review/)
+
+These documents and schemas are proposed design baselines, not yet production compatibility promises.
 
 ## Non-goals for the first iteration
 
-- Building a general-purpose autonomous agent that can act without review.
-- Locking the platform to Gemini, OpenAI, Anthropic, or any single model vendor.
-- Replacing issue trackers, source control, documentation platforms, or engineering judgement.
+- Building an autonomous agent that acts without review.
+- Locking BT to Gemini, OpenAI, Anthropic or another single provider.
+- Selecting an orchestration framework before validating the domain model.
+- Replacing issue trackers, source control or engineering judgement.
 - Treating a majority vote among agents as a decision.
-- Hiding uncertainty or forcing artificial consensus.
-- Starting with a large microservice architecture before validating a real workflow.
+- Starting with a distributed microservice architecture before validating a real workflow.
 
 ## How to contribute
 
 1. Read the proposal and identify assumptions that need validation.
-2. Open an issue for a new requirement, concern, or alternative.
+2. Open an issue for a requirement, concern or alternative.
 3. Use an ADR when a decision changes a foundational constraint or interface.
-4. Keep proposals explicit about evidence, trade-offs, and consequences.
+4. Keep proposals explicit about evidence, trade-offs and consequences.
 5. Prefer small reviewable pull requests.
 
-Design status vocabulary: **Proposed**, **Accepted**, **Superseded**, and **Rejected**. A proposal becomes accepted only after an explicit human review.
+Design status vocabulary: **Proposed**, **Accepted**, **Superseded** and **Rejected**. A proposal becomes accepted only after explicit human review.
 
 ## Repository structure
 
@@ -78,13 +87,22 @@ Design status vocabulary: **Proposed**, **Accepted**, **Superseded**, and **Reje
 │   ├── agent-framework.md
 │   ├── contracts.md
 │   ├── workflow-state-machine.md
-│   ├── roadmap.md
+│   ├── squad-model.md
+│   ├── role-model.md
+│   ├── workflow-definition.md
+│   ├── milestone-3-plan.md
+│   ├── work-items.md
 │   └── decisions/
-│       └── 0001-model-and-provider-neutrality.md
 ├── schemas/
-│   └── core-v1.schema.json
+│   ├── core-v1.schema.json
+│   ├── role-v1.schema.json
+│   ├── squad-v1.schema.json
+│   └── workflow-v1.schema.json
 └── examples/
-    └── technical-design-review.json
+    └── technical-design-review/
+        ├── roles.json
+        ├── squad.json
+        └── workflow.json
 ```
 
 ## License
