@@ -11,7 +11,7 @@ from bt_mvp.gui import DemoAgent, create_workspace, make_app
 async def main():
     workspace = create_workspace("# Goals\n\nHi 😀 hi hi. Build it.\n\n# Ops\n\nOwn it.\n",
                                  title="Browser spec", source={"demo": True},
-                                 copilot=DemoAgent(delay=0.02))
+                                 copilot=DemoAgent(delay=0.4))
     runner = web.AppRunner(make_app(workspace))
     await runner.setup()
     site = web.TCPSite(runner, "127.0.0.1", 0)

@@ -77,3 +77,70 @@ class WorkspaceBrowserTests(unittest.TestCase):
         self.page.reload()
         self.page.locator("#document .spec-section").first.wait_for()
         self.assertTrue(all(url.startswith(self.url) for url in requests), requests)
+
+    def select_quote(self):
+        self.page.evaluate("""() => {
+          const text = document.querySelector('#document .spec-section p').firstChild;
+          const range = document.createRange();
+          range.setStart(text, 9); range.setEnd(text, 11);
+          const selection = getSelection(); selection.removeAllRanges(); selection.addRange(range);
+          document.dispatchEvent(new Event('mouseup'));
+        }""")
+
+    def test_select_quote_comment_and_anchor_highlight(self):
+        self.select_quote()
+        self.page.get_by_role("button", name="Comment on selection").click()
+        self.assertEqual("hi", self.page.locator("#selected-quote").inner_text())
+        self.page.locator("#comment-body").fill("@risk-reviewer Explain this text")
+        self.page.get_by_role("button", name="Post comment", exact=True).click()
+        thread = self.page.locator(".thread").filter(has_text="Explain this text").first
+        thread.wait_for()
+        thread.locator(".anchor-button").click()
+        self.assertTrue(self.page.locator(".anchor-highlight").count())
+        self.assertNotEqual("@risk-reviewer Explain this text",
+                            thread.locator(".anchor-button").inner_text())
+
+    def test_typing_is_in_reply_thread_and_questions_need_human(self):
+        self.page.locator("#comment-body").fill("@risk-reviewer Review for ownership")
+        self.page.get_by_role("button", name="Post comment", exact=True).click()
+        thread = self.page.locator(".thread").filter(has_text="Review for ownership").first
+        thread.locator(".typing").wait_for()
+        self.assertIn("risk-reviewer", thread.locator(".typing").inner_text())
+        thread.get_by_role("button", name="Mark answered", exact=True).first.wait_for()
+        self.page.get_by_role("button", name="Needs you", exact=False).click()
+        thread.get_by_role("button", name="Mark answered", exact=True).first.click()
+        thread.wait_for(state="hidden")
+
+    def test_resolve_filter_outdated_and_no_native_dialogs(self):
+        self.select_quote()
+        self.page.get_by_role("button", name="Comment on selection").click()
+        self.page.locator("#comment-body").fill("Anchored note")
+        self.page.get_by_role("button", name="Post comment", exact=True).click()
+        thread = self.page.locator(".thread").filter(has_text="Anchored note").first
+        thread.get_by_role("button", name="Resolve", exact=True).click()
+        self.page.get_by_role("button", name="Resolved", exact=False).click()
+        self.page.locator(".thread").filter(has_text="Anchored note").first.wait_for()
+        self.page.get_by_role("button", name="Edit spec", exact=True).click()
+        editor = self.page.locator("#spec-editor")
+        editor.fill(editor.input_value().replace("Build it.", "Changed by human."))
+        self.page.get_by_role("button", name="Save version", exact=True).click()
+        self.page.get_by_role("button", name="Outdated", exact=False).click()
+        self.page.locator(".thread.outdated").filter(has_text="Anchored note").first.wait_for()
+        self.assertEqual([], self.dialogs)
+
+    def test_stale_save_retains_draft_and_sse_does_not_replace_it(self):
+        self.page.get_by_role("button", name="Edit spec", exact=True).click()
+        editor = self.page.locator("#spec-editor")
+        editor.fill(editor.input_value() + "\nMy unsaved draft\n")
+        other = self.context.new_page()
+        other.goto(self.url)
+        other.locator("#document .spec-section").first.wait_for()
+        other.get_by_role("button", name="Edit spec", exact=True).click()
+        second = other.locator("#spec-editor")
+        second.fill(second.input_value() + "\nOther saved version\n")
+        other.get_by_role("button", name="Save version", exact=True).click()
+        self.page.wait_for_function("document.querySelector('#spec-version').textContent !== 'v1'")
+        self.assertIn("My unsaved draft", editor.input_value())
+        self.page.get_by_role("button", name="Save version", exact=True).click()
+        self.page.locator("#error").filter(has_text="spec has changed").wait_for()
+        self.assertIn("My unsaved draft", editor.input_value())
