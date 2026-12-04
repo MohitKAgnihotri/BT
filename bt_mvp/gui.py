@@ -425,89 +425,141 @@ PAGE = r"""<!doctype html>
 <meta charset="utf-8">
 <title>BT collaborative spec workspace</title>
 <style>
-:root { color-scheme: light; }
+:root {
+  --bg: #f6f7fb; --surface: #ffffff; --surface-2: #f1f3f9; --border: #e4e7ef;
+  --text: #0f172a; --muted: #64748b; --accent: #4f46e5; --accent-soft: #eef2ff;
+  --danger: #dc2626; --warn: #d97706; --ok: #16a34a; --radius: 12px;
+  --shadow: 0 1px 2px rgba(15,23,42,.04), 0 4px 16px rgba(15,23,42,.06);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0b1020; --surface: #121a2e; --surface-2: #19223a; --border: #26304a;
+    --text: #e2e8f0; --muted: #94a3b8; --accent: #818cf8; --accent-soft: #1e2547;
+    --shadow: 0 1px 2px rgba(0,0,0,.3), 0 8px 24px rgba(0,0,0,.35);
+  }
+}
 * { box-sizing: border-box; }
-body { margin: 0; font-family: system-ui, sans-serif; height: 100vh; display: flex; flex-direction: column; }
-header { padding: 8px 16px; background: #1b2838; color: #fff; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
-header h1 { font-size: 15px; margin: 0; font-weight: 600; }
+body { margin: 0; height: 100vh; display: flex; flex-direction: column; background: var(--bg);
+  color: var(--text); font: 14px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Inter, sans-serif; }
+button, select, input, textarea { font: inherit; color: inherit; }
+button { padding: 7px 14px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface);
+  cursor: pointer; font-weight: 500; transition: background .15s, border-color .15s, transform .05s; }
+button:hover { background: var(--surface-2); }
+button:active { transform: translateY(1px); }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+button.primary:hover { filter: brightness(1.08); }
+header { display: flex; align-items: center; gap: 12px; padding: 12px 20px; background: var(--surface);
+  border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+.brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.logo { width: 30px; height: 30px; border-radius: 8px; background: linear-gradient(135deg, #6366f1, #a855f7);
+  display: grid; place-items: center; color: #fff; font-weight: 700; font-size: 13px; flex: none; }
+header h1 { font-size: 15px; margin: 0; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 360px; }
+#specver { font-size: 12px; color: var(--muted); background: var(--surface-2); border: 1px solid var(--border);
+  padding: 2px 10px; border-radius: 999px; white-space: nowrap; }
 header .spacer { flex: 1; }
-button { font: inherit; padding: 4px 10px; border-radius: 6px; border: 1px solid #888; background: #fff; cursor: pointer; }
-button.primary { background: #2563eb; color: #fff; border-color: #2563eb; }
-main { flex: 1; display: grid; grid-template-columns: 42% 58%; min-height: 0; }
-#spec-pane { border-right: 1px solid #ccc; display: flex; flex-direction: column; min-height: 0; }
-#spec-head { padding: 6px 10px; border-bottom: 1px solid #ddd; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-#spec-md { flex: 1; width: 100%; border: 0; resize: none; padding: 10px; font-family: ui-monospace, monospace; font-size: 12.5px; outline: none; }
-#disc-pane { display: flex; flex-direction: column; min-height: 0; }
-#participants { display: flex; gap: 6px; padding: 6px 10px; border-bottom: 1px solid #ddd; flex-wrap: wrap; }
-.chip { font-size: 11px; padding: 2px 8px; border-radius: 999px; border: 1px solid #bbb; }
-.chip.thinking, .chip.queued { background: #fef3c7; border-color: #d97706; }
-.chip.error { background: #fee2e2; border-color: #dc2626; }
-.chip.human { background: #dbeafe; border-color: #2563eb; }
-#threads { flex: 1; overflow-y: auto; padding: 8px 12px; }
-.thread { margin-bottom: 14px; border: 1px solid #e2e2e2; border-radius: 8px; }
-.thread-head { padding: 4px 10px; background: #f4f4f5; font-size: 12px; color: #444; border-radius: 8px 8px 0 0; }
-.msg { padding: 6px 10px; border-top: 1px solid #eee; }
-.msg .meta { font-size: 11px; color: #666; margin-bottom: 2px; }
-.msg pre { white-space: pre-wrap; margin: 2px 0; font-family: inherit; font-size: 13px; }
-.msg code { background: #f1f5f9; padding: 0 3px; border-radius: 3px; font-size: 12px; }
-.msg code.block { display: block; padding: 6px 8px; margin: 4px 0; white-space: pre-wrap; }
-.mention { color: #2563eb; font-weight: 600; }
-.msg { border-radius: 0 8px 8px 0; }
-.thread-head { cursor: pointer; user-select: none; }
+.toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.decision-bar { display: flex; gap: 6px; align-items: center; padding-left: 10px; border-left: 1px solid var(--border); }
+#decision-outcome { padding: 7px 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); }
+main { flex: 1; display: grid; grid-template-columns: minmax(320px, 42%) 1fr; gap: 16px; padding: 16px 20px; min-height: 0; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+  box-shadow: var(--shadow); display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+.card-head { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--border); }
+.card-head h2 { margin: 0; font-size: 13px; font-weight: 650; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+#save-note { font-size: 12px; color: var(--muted); }
+#spec-md { flex: 1; width: 100%; border: 0; resize: none; padding: 16px 18px; background: transparent;
+  font: 13px/1.65 ui-monospace, SFMono-Regular, Menlo, monospace; outline: none; }
+#participants { display: flex; gap: 6px; flex-wrap: wrap; }
+.chip { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; padding: 3px 10px 3px 8px;
+  border-radius: 999px; border: 1px solid var(--border); background: var(--surface-2); font-weight: 500; }
+.chip::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--muted); opacity: .5; }
+.chip.thinking::before, .chip.queued::before { background: var(--warn); opacity: 1; animation: pulse 1.2s infinite; }
+.chip.error::before { background: var(--danger); opacity: 1; }
+.chip.human::before { background: var(--accent); opacity: 1; }
+@keyframes pulse { 50% { opacity: .3; } }
+#threads { flex: 1; overflow-y: auto; padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; }
+.thread { border: 1px solid var(--border); border-radius: 10px; background: var(--surface); overflow: hidden; flex: none; }
+.thread-head { padding: 8px 12px; font-size: 12px; color: var(--muted); background: var(--surface-2);
+  cursor: pointer; user-select: none; display: flex; gap: 6px; align-items: center; }
+.thread-head::before { content: "▾"; transition: transform .15s; }
+.thread-head > span:last-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.thread.collapsed .thread-head::before { transform: rotate(-90deg); }
 .thread.collapsed .msg, .thread.collapsed .replybox { display: none; }
-.author-human { background: #eff6ff; }
-.kind-challenge .meta { color: #b91c1c; }
-.kind-finding .meta { color: #92400e; }
-.kind-proposal .meta { color: #166534; }
-.kind-question .meta { color: #6d28d9; }
-.kind-summary { background: #f0fdf4; }
-.replybox { display: flex; gap: 6px; padding: 6px 10px; border-top: 1px dashed #ddd; }
-.replybox input { flex: 1; font: inherit; padding: 3px 8px; border: 1px solid #ccc; border-radius: 6px; }
-#composer { display: flex; gap: 6px; padding: 8px 12px; border-top: 1px solid #ddd; }
-#composer input { flex: 1; font: inherit; padding: 5px 8px; border: 1px solid #ccc; border-radius: 6px; }
-#live { position: fixed; right: 12px; bottom: 12px; width: 340px; max-height: 200px; overflow-y: auto; background: #0f172a; color: #cbd5e1; font-size: 11px; font-family: ui-monospace, monospace; border-radius: 8px; padding: 8px; opacity: .92; display: none; }
+.msg { display: grid; grid-template-columns: 28px 1fr; gap: 10px; padding: 10px 12px; border-top: 1px solid var(--border); }
+.msg:first-of-type { border-top: 0; }
+.avatar { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; color: #fff;
+  font-size: 11px; font-weight: 700; }
+.msg .meta { font-size: 12px; color: var(--muted); display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.msg .meta .who { color: var(--text); font-weight: 600; }
+.badge { font-size: 10.5px; font-weight: 600; padding: 1px 7px; border-radius: 999px; text-transform: uppercase;
+  letter-spacing: .03em; background: var(--surface-2); color: var(--muted); }
+.kind-challenge .badge { background: #fee2e2; color: #b91c1c; }
+.kind-finding .badge { background: #fef3c7; color: #92400e; }
+.kind-proposal .badge { background: #dcfce7; color: #166534; }
+.kind-question .badge { background: #ede9fe; color: #6d28d9; }
+.kind-agreement .badge { background: #e0f2fe; color: #075985; }
+.kind-summary .badge { background: #d1fae5; color: #065f46; }
+.kind-summary { background: color-mix(in srgb, var(--ok) 6%, transparent); }
+.author-human { background: var(--accent-soft); }
+.msg pre { white-space: pre-wrap; margin: 4px 0 0; font: inherit; }
+.msg code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; font-size: 12.5px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.msg code.block { display: block; padding: 8px 10px; margin: 6px 0; white-space: pre-wrap; }
+.mention { color: var(--accent); font-weight: 600; }
+.edit-bar { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
+.edit-bar span, .edit-note { font-size: 12px; color: var(--muted); }
+.replybox { display: flex; gap: 8px; padding: 8px 12px 10px 50px; border-top: 1px dashed var(--border); }
+.replybox input, #composer-text { flex: 1; padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px;
+  background: var(--surface); outline: none; transition: border-color .15s, box-shadow .15s; }
+.replybox input:focus, #composer-text:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+#composer { display: flex; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--border); background: var(--surface); }
+#live { position: fixed; right: 20px; bottom: 20px; width: 380px; max-height: 220px; overflow-y: auto;
+  background: #0f172a; color: #cbd5e1; font: 11.5px/1.5 ui-monospace, monospace; border-radius: 12px;
+  padding: 12px 14px; box-shadow: 0 12px 32px rgba(0,0,0,.3); display: none; border: 1px solid #1e293b; }
 #live.on { display: block; }
-#live .who { color: #7dd3fc; }
-.decision-bar { display: flex; gap: 6px; align-items: center; }
-#decision-outcome { font: inherit; }
+#live .who { color: #a5b4fc; font-weight: 600; }
+.empty { color: var(--muted); text-align: center; padding: 40px 0; font-size: 13px; }
+@media (max-width: 900px) { main { grid-template-columns: 1fr; } }
 </style>
 </head>
 <body>
 <header>
-  <h1 id="title">BT workspace</h1>
-  <span id="specver" style="font-size:12px;color:#9ca3af"></span>
+  <div class="brand"><div class="logo">BT</div><h1 id="title">BT workspace</h1></div>
+  <span id="specver"></span>
   <span class="spacer"></span>
-  <button id="btn-debate">Start debate round</button>
-  <button id="btn-synth">Synthesize</button>
-  <button id="btn-report">Open report</button>
-  <span class="decision-bar">
-    <select id="decision-outcome">
-      <option value="">Decision…</option><option value="accept">accept</option>
-      <option value="reject">reject</option><option value="request_changes">request changes</option>
-      <option value="defer">defer</option>
-    </select>
-    <button id="btn-decide">Record</button>
-  </span>
+  <div class="toolbar">
+    <button id="btn-debate" title="Ask every agent to challenge or support the others">Debate round</button>
+    <button id="btn-synth" title="Summarize consensus, dissent and open questions">Synthesize</button>
+    <button id="btn-report" title="Open the traceable Markdown record">Report</button>
+    <span class="decision-bar">
+      <select id="decision-outcome" aria-label="Decision outcome">
+        <option value="">Decision…</option><option value="accept">Accept</option>
+        <option value="reject">Reject</option><option value="request_changes">Request changes</option>
+        <option value="defer">Defer</option>
+      </select>
+      <button id="btn-decide" class="primary">Record</button>
+    </span>
+  </div>
 </header>
 <main>
-  <section id="spec-pane">
-    <div id="spec-head">
-      <strong style="font-size:13px">Spec</strong>
-      <button id="btn-save" class="primary">Save new version</button>
-      <span id="save-note" style="font-size:12px;color:#666"></span>
+  <section class="card" id="spec-pane">
+    <div class="card-head">
+      <h2>Spec</h2>
+      <span class="spacer" style="flex:1"></span>
+      <span id="save-note"></span>
+      <button id="btn-save" class="primary">Save version</button>
     </div>
-    <textarea id="spec-md" spellcheck="false"></textarea>
+    <textarea id="spec-md" spellcheck="false" aria-label="Spec markdown"></textarea>
   </section>
-  <section id="disc-pane">
-    <div id="participants"></div>
-    <div id="threads"></div>
+  <section class="card" id="disc-pane">
+    <div class="card-head"><h2>Discussion</h2><div id="participants"></div></div>
+    <div id="threads"><div class="empty">Agents are reading the spec…</div></div>
     <div id="composer">
-      <input id="composer-text" placeholder="Write to the workspace — use @role-id to address an agent">
-      <button id="btn-post" class="primary">Post</button>
+      <input id="composer-text" placeholder="Write to everyone — @role-id to address an agent, Enter to send">
+      <button id="btn-post" class="primary">Send</button>
     </div>
   </section>
 </main>
-<div id="live"></div>
+<div id="live" aria-live="polite"></div>
 <script>
 function headers() {
   return {"X-BT-Workspace": localStorage.getItem("bt-token") || "1", "Content-Type": "application/json"};
@@ -558,8 +610,7 @@ function renderParticipants() {
   for (const p of state.participants) {
     const chip = document.createElement("span");
     chip.className = "chip " + (p.kind === "human" ? "human" : p.status);
-    chip.style.borderColor = authorColor(p.id);
-    chip.style.color = p.kind === "human" ? "" : authorColor(p.id);
+    chip.style.borderColor = p.kind === "human" ? "" : authorColor(p.id);
     chip.textContent = p.id + (p.activity ? " · " + p.activity : p.status !== "idle" ? " · " + p.status : "");
     chip.title = p.name;
     el.appendChild(chip);
@@ -579,11 +630,12 @@ function render() {
   const box = document.getElementById("threads");
   const drafts = {};
   box.querySelectorAll(".replybox input").forEach(i => { if (i.value) drafts[i.dataset.thread] = i.value; });
-  box.innerHTML = "";
+  box.innerHTML = state.threads.length ? "" : '<div class="empty">Agents are reading the spec…</div>';
   for (const t of state.threads) {
     const div = document.createElement("div");
     div.className = "thread";
-    div.innerHTML = '<div class="thread-head">' + esc(t.section || "General") + " — " + esc(t.title) + "</div>";
+    div.innerHTML = '<div class="thread-head"><span class="badge">' + esc(t.section || "General") +
+      '</span><span>' + esc(t.title) + "</span></div>";
     div.querySelector(".thread-head").onclick = () => div.classList.toggle("collapsed");
     for (const m of state.messages.filter(m => m.thread_id === t.id)) {
       div.appendChild(renderMessage(m));
@@ -603,24 +655,27 @@ function render() {
 function renderMessage(m) {
   const d = document.createElement("div");
   d.className = "msg kind-" + m.kind + (m.author === "human" ? " author-human" : "");
-  d.innerHTML = '<div class="meta">' + esc(m.author) + " · " + esc(m.kind) +
-    " · spec v" + m.spec_version + " · " + esc(m.created_at.slice(11, 19)) + "</div><pre></pre>";
+  const initials = m.author === "human" ? "You" : m.author.split("-").map(w => w[0]).join("").slice(0, 2).toUpperCase();
+  d.innerHTML = '<div class="avatar" style="background:' + authorColor(m.author) + '">' + esc(initials) + '</div>' +
+    '<div class="body"><div class="meta"><span class="who">' + esc(m.author === "human" ? "You" : m.author) + '</span>' +
+    '<span class="badge">' + esc(m.kind) + '</span><span>spec v' + m.spec_version + '</span><span>' +
+    esc(m.created_at.slice(11, 16)) + '</span></div><pre></pre></div>';
+  const bodyEl = d.querySelector(".body");
   d.querySelector("pre").innerHTML = renderMarkdown(m.body);
-  d.style.borderLeft = "3px solid " + authorColor(m.author);
   if (m.edit && m.edit_status === "pending") {
     const bar = document.createElement("div");
-    bar.style.cssText = "display:flex;gap:6px;padding:4px 0";
+    bar.className = "edit-bar";
     bar.innerHTML = '<button class="primary">Apply to spec</button><button>Reject</button>' +
-      '<span style="font-size:11px;color:#666">replaces the spec; you stay the author of record</span>';
+      '<span>creates a new spec version in your name</span>';
     const [apply, reject] = bar.querySelectorAll("button");
     apply.onclick = () => authedFetch(`/api/messages/${m.id}/edit/apply`, {method: "POST"});
     reject.onclick = () => authedFetch(`/api/messages/${m.id}/edit/reject`, {method: "POST"});
-    d.appendChild(bar);
+    bodyEl.appendChild(bar);
   } else if (m.edit) {
     const note = document.createElement("div");
-    note.style.cssText = "font-size:11px;color:#666";
-    note.textContent = "edit proposal " + m.edit_status;
-    d.appendChild(note);
+    note.className = "edit-note";
+    note.textContent = "Edit proposal " + m.edit_status;
+    bodyEl.appendChild(note);
   }
   return d;
 }
