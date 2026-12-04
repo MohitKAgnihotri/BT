@@ -179,11 +179,15 @@ def validate_collaboration_graph(records: dict[str, list[dict[str, Any]]],
                 resolve(record["origin_ref"], {"comment", "finding", "decision", "artifact", "task"}, owner, workspace)
                 resolve(record["target_ref"], {"comment", "finding", "artifact", "task", "assignment", "decision"}, owner, workspace)
                 if record["disposition"] != "open":
-                    if record["disposition_actor"]["actor_type"] != "human":
-                        errors.append(f"{owner}: agents cannot set authoritative feedback disposition")
-                    feedback_scope = {"kind": "feedback", "identity": record["identity"]}
-                    require_grant(record.get("disposition_grant_ref"), "feedback.disposition",
-                                  record["disposition_actor"]["principal_id"], feedback_scope, owner, workspace)
+                    disposition_actor = record.get("disposition_actor")
+                    if not disposition_actor:
+                        errors.append(f"{owner}: non-open disposition requires disposition_actor")
+                    else:
+                        if disposition_actor["actor_type"] != "human":
+                            errors.append(f"{owner}: agents cannot set authoritative feedback disposition")
+                        feedback_scope = {"kind": "feedback", "identity": record["identity"]}
+                        require_grant(record.get("disposition_grant_ref"), "feedback.disposition",
+                                      disposition_actor["principal_id"], feedback_scope, owner, workspace)
                 if record["work_status"] == "closed":
                     resolution = resolve(record.get("resolution_ref"), "resolution", owner, workspace)
                     expected_feedback_ref = {"kind": "feedback", "identity": record["identity"]}
