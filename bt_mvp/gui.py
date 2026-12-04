@@ -88,7 +88,11 @@ def make_app(workspace: Workspace, *, token: str | None = None,
 
     @web.middleware
     async def host_guard(request: web.Request, handler):
-        host = request.headers.get("Host", "").split(":")[0].lower()
+        raw = request.headers.get("Host", "")
+        if raw.startswith("["):
+            host = raw[1:raw.index("]")].lower() if "]" in raw else raw.lower()
+        else:
+            host = raw.split(":")[0].lower()
         if host not in allowed_hosts:
             return _json({"error": "untrusted host"}, status=403)
         return await handler(request)
@@ -97,10 +101,15 @@ def make_app(workspace: Workspace, *, token: str | None = None,
     app["workspace"] = workspace
     app["token"] = token
 
-    def authorized(request: web.Request) -> bool:
+    def authorized(request: web.Request, *, allow_query: bool = False) -> bool:
         expected = app["token"] or "1"
-        return (request.headers.get(AUTH_HEADER) == expected
-                or request.query.get("token") == expected)
+        if request.headers.get(AUTH_HEADER) == expected:
+            return True
+        if allow_query and request.query.get("token") == expected:
+            return True
+        # in cloud mode the query token authenticates any endpoint so links
+        # and EventSource work; locally it never substitutes for the header
+        return bool(app["token"]) and request.query.get("token") == expected
 
     async def require_header(request: web.Request) -> web.Response | None:
         if not authorized(request):
@@ -118,10 +127,8 @@ def make_app(workspace: Workspace, *, token: str | None = None,
         return _json(workspace.snapshot())
 
     async def events(request: web.Request) -> web.StreamResponse:
-        if app["token"]:
-            denied = await require_header(request)
-            if denied is not None:
-                return denied
+        if not authorized(request, allow_query=True):
+            return _json({"error": "missing workspace header"}, status=403)
         response = web.StreamResponse(
             status=200, headers={"Content-Type": "text/event-stream",
                                  "Cache-Control": "no-cache", "Connection": "keep-alive"})
@@ -490,6 +497,7 @@ async function authedFetch(url, options) {
       localStorage.setItem("bt-token", t);
       options.headers = headers();
       r = await fetch(url, options);
+      if (typeof connectEvents === "function") connectEvents();
     }
   }
   return r;
@@ -596,8 +604,12 @@ document.getElementById("btn-debate").onclick = () =>
   authedFetch("/api/debate", {method: "POST"});
 document.getElementById("btn-synth").onclick = () =>
   authedFetch("/api/synthesize", {method: "POST"});
-document.getElementById("btn-report").onclick = () =>
-  window.open("/api/report?token=" + encodeURIComponent(localStorage.getItem("bt-token") || "1"), "_blank");
+document.getElementById("btn-report").onclick = async () => {
+  const r = await authedFetch("/api/report");
+  if (!r.ok) return;
+  const url = URL.createObjectURL(new Blob([await r.text()], {type: "text/markdown"}));
+  window.open(url, "_blank");
+};
 document.getElementById("btn-decide").onclick = async () => {
   const outcome = document.getElementById("decision-outcome").value;
   if (!outcome) return;
@@ -648,13 +660,18 @@ function applyEvent(ev) {
     if (!Object.keys(liveText).length) document.getElementById("live").classList.remove("on");
   }
 }
-async function boot() {
-  const es = new EventSource("/api/events?token=" + encodeURIComponent(localStorage.getItem("bt-token") || "1"));
+let es = null;
+function connectEvents() {
+  if (es) es.close();
+  es = new EventSource("/api/events?token=" + encodeURIComponent(localStorage.getItem("bt-token") || "1"));
   es.onmessage = e => {
     const ev = JSON.parse(e.data);
     if (ev.type === "snapshot") { state = ev.state; render(); return; }
     applyEvent(ev);
   };
+}
+async function boot() {
+  connectEvents();
 }
 boot();
 </script>
