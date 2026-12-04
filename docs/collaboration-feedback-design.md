@@ -27,7 +27,9 @@ Unified read models are acceptable; writes must preserve domain ownership. A com
 
 ## 3. Conceptual domain model
 
-The executable record contract is defined in [collaboration-v1.schema.json](../schemas/collaboration-v1.schema.json). Cross-record checks are implemented in [validate_collaboration_contracts.py](../scripts/validate_collaboration_contracts.py). Authority and visibility defaults are normative in [collaboration-feedback-authority-visibility.md](collaboration-feedback-authority-visibility.md).
+The executable record contract is defined in [collaboration-v1.schema.json](../schemas/collaboration-v1.schema.json). Cross-record checks are implemented in [validate_collaboration_contracts.py](../scripts/validate_collaboration_contracts.py). Authority and visibility defaults are normative in [collaboration-feedback-authority-visibility.md](collaboration-feedback-authority-visibility.md). Adversarial findings and residual runtime risks are tracked in [collaboration-contract-review.md](collaboration-contract-review.md).
+
+The `issuer` on a constraint identifies who proposed it. `activated_by` plus `authority_grant_ref` identify the separate human governance action. A proposal does not become active by changing its prose or status alone.
 
 | Record | Responsibility | Conceptual fields |
 |---|---|---|
@@ -38,7 +40,7 @@ The executable record contract is defined in [collaboration-v1.schema.json](../s
 | Feedback | Actionable request/critique | id, origin, target, recipient, requested change, priority, required flag, disposition, work status |
 | Acknowledgement | Explicit response | id, subject, actor, kind, timestamp, response ref |
 | Resolution | Disposition and proof | id, feedback, disposition, rationale, evidence/artifact refs, resolver, timestamp |
-| AudiencePolicy | Intended audience | id/version, selector, restrictions, policy ref |
+| Audience selector | Embedded visibility selector | scope, principal IDs, role IDs or review-group ID; always intersected with membership and resource ACL |
 | CollaborationEvent | Audit/event | id, subject, event type, actor, times, correlation/causation refs |
 
 Acknowledgements and resolutions are separate records/events so multiple participants and attempts remain visible.
