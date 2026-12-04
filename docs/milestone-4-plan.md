@@ -15,7 +15,9 @@ Turn the existing execution, lifecycle, security and context concepts into a coh
 - [Security and data governance](security-and-data-governance.md)
 - [Evaluation and reproducibility](evaluation-model.md)
 - [Review rule catalogue](review-rule-catalogue.md)
-- [Invocation schema](../schemas/invocation-v1.schema.json)
+- [Invocation schema v1 (compatibility)](../schemas/invocation-v1.schema.json)
+- [Execution records v2 schema](../schemas/execution-records-v2.schema.json)
+- [Execution contract validator](../scripts/validate_execution_contracts.py)
 - [Message schema](../schemas/message-v1.schema.json)
 - [Tool request schema](../schemas/tool-request-v1.schema.json)
 - [Context snapshot schema](../schemas/context-snapshot-v1.schema.json)
@@ -54,7 +56,7 @@ This is compatibility at the adapter boundary, not a promise that every feature 
 
 | ID | Work item | Deliverable | Acceptance criteria |
 |---|---|---|---|
-| M4-01 | Reconcile execution identities and lifecycle vocabulary | Glossary, ownership matrix and lifecycle map | Every entity has a distinct purpose, owner and lifecycle; no duplicated state authority |
+| M4-01 | Reconcile execution identities and lifecycle vocabulary | Canonical glossary, ownership matrix, lifecycle guards, additive v2 execution schemas and semantic validator | Definitions/instances and role/participant/adapter are distinct; run-scoped references, decision outcomes, event provenance, identity scope and parent aggregation are explicit and negatively tested |
 | M4-02 | Define participant bindings and runtime adapter contract | Binding model, common adapter contract and Copilot/Codex compatibility profiles | Role slots resolve per run; Copilot and Codex map to the same BT lifecycle; capabilities and limitations are explicit; provider/runtime metadata is provenance, not reusable role policy |
 | M4-03 | Harden invocation, attempt, retry and cancellation semantics | Transition/guard tables and contract updates | Timeout is not cancellation; retries are bounded; side effects require idempotency/reconciliation |
 | M4-04 | Finalize typed messaging and durable handoffs | Message/handoff contract | Messages cannot mutate workflow state or authorize actions; first-pass isolation is preserved |
