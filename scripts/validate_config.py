@@ -159,6 +159,31 @@ def semantic_errors(roles: list[dict], squad: dict, workflow: dict, task_bundle:
             errors.append(f"CFG-001 assignment {assignment.get('id')} references a different task")
         if assignment.get("role_version") and (role_id, assignment["role_version"]) not in role_map:
             errors.append(f"CFG-002 assignment role version does not resolve: {role_id}")
+    assignments = task_bundle.get("assignments", [])
+    assignment_ids = [a.get("id") for a in assignments]
+    if len(set(assignment_ids)) != len(assignment_ids):
+        errors.append("CFG-001 duplicate assignment ID")
+    assignment_map = {a.get("id"): a for a in assignments}
+    assignment_indegree = {aid: 0 for aid in assignment_ids}
+    assignment_children = {aid: [] for aid in assignment_ids}
+    for assignment in assignments:
+        for dependency in assignment.get("depends_on", []):
+            if dependency not in assignment_map:
+                errors.append(f"CFG-006 unknown assignment dependency {dependency}")
+            else:
+                assignment_indegree[assignment["id"]] += 1
+                assignment_children[dependency].append(assignment["id"])
+    queue = [aid for aid, degree in assignment_indegree.items() if degree == 0]
+    visited = 0
+    while queue:
+        aid = queue.pop()
+        visited += 1
+        for child in assignment_children[aid]:
+            assignment_indegree[child] -= 1
+            if assignment_indegree[child] == 0:
+                queue.append(child)
+    if visited != len(assignment_ids):
+        errors.append("CFG-006 assignment dependency cycle")
     return errors
 
 
@@ -168,6 +193,11 @@ def main() -> int:
     workflow = load(BUNDLE / "workflow.json")
     task_bundle = load(ROOT / "examples" / "technical-design-review.json")
     errors: list[str] = []
+    for schema_path in sorted(SCHEMAS.glob("*.schema.json")):
+        try:
+            Draft202012Validator.check_schema(load(schema_path))
+        except Exception as exc:
+            errors.append(f"SCHEMA-DEFINITION {schema_path.name}: {exc}")
 
     catalog_schema = load(SCHEMAS / "role-catalog-v1.schema.json")
     errors.extend(schema_errors(roles, catalog_schema, "roles.json"))
