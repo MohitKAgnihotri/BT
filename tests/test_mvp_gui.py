@@ -70,3 +70,17 @@ class HostGuardTests(unittest.IsolatedAsyncioTestCase):
         client, workspace = await make_client(self)
         response = await client.get("/api/state", headers={"Host": "evil.example.com"})
         self.assertEqual(403, response.status)
+
+class TokenAuthTests(unittest.IsolatedAsyncioTestCase):
+    async def test_token_protects_writes_when_configured(self):
+        workspace = create_workspace(SPEC, title="t", source={}, copilot=DemoAgent(delay=0.02))
+        client = TestClient(TestServer(make_app(workspace, token="secret-token")))
+        await client.start_server()
+        self.addAsyncCleanup(client.close)
+        self.addAsyncCleanup(workspace.close)
+        denied = await client.post("/api/messages", json={"body": "hi"},
+                                   headers={"x-bt-workspace": "1"})
+        self.assertEqual(403, denied.status)
+        ok = await client.post("/api/messages", json={"body": "hi"},
+                               headers={"x-bt-workspace": "secret-token"})
+        self.assertEqual(200, ok.status)

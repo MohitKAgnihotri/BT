@@ -175,6 +175,20 @@ Then open the printed localhost URL. The server binds to 127.0.0.1 only, and sta
 endpoints require a workspace header so cross-site requests cannot drive the workspace. The
 `--demo` mode uses a scripted offline agent and never sends content anywhere.
 
+### Cloud deployment
+
+The same server can be deployed behind a TLS-terminating reverse proxy:
+
+```bash
+export BT_WORKSPACE_TOKEN=<random-token>   # required; protects all writes
+export BT_PUBLIC_HOST=workspace.example.com
+python -m bt_mvp.gui --host 0.0.0.0 --port 8377 --page-url "https://..."
+```
+
+The server refuses non-local binds without `BT_WORKSPACE_TOKEN`. The browser asks for the token
+once and stores it in localStorage. Put SSO or IP allowlisting in front for real multi-user use —
+the token is a minimal guard, not user-level authentication.
+
 ## How to contribute
 
 1. Read the proposal and identify assumptions that need validation.

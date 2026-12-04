@@ -82,20 +82,24 @@ def _json(data: Any, status: int = 200) -> web.Response:
 LOCAL_HOSTNAMES = {"127.0.0.1", "localhost", "::1", "[::1]"}
 
 
-@web.middleware
-async def host_guard(request: web.Request, handler):
-    host = request.headers.get("Host", "").split(":")[0].lower()
-    if host not in LOCAL_HOSTNAMES:
-        return _json({"error": "untrusted host"}, status=403)
-    return await handler(request)
+def make_app(workspace: Workspace, *, token: str | None = None,
+             extra_hosts: set[str] | None = None) -> web.Application:
+    allowed_hosts = set(LOCAL_HOSTNAMES) | {h.lower() for h in (extra_hosts or set())}
 
+    @web.middleware
+    async def host_guard(request: web.Request, handler):
+        host = request.headers.get("Host", "").split(":")[0].lower()
+        if host not in allowed_hosts:
+            return _json({"error": "untrusted host"}, status=403)
+        return await handler(request)
 
-def make_app(workspace: Workspace) -> web.Application:
     app = web.Application(middlewares=[host_guard])
     app["workspace"] = workspace
+    app["token"] = token
 
     async def require_header(request: web.Request) -> web.Response | None:
-        if request.headers.get(AUTH_HEADER) != "1":
+        expected = app["token"] or "1"
+        if request.headers.get(AUTH_HEADER) != expected:
             return _json({"error": "missing workspace header"}, status=403)
         return None
 
@@ -219,8 +223,9 @@ def create_workspace(markdown: str, *, title: str, source: dict[str, Any],
     return Workspace(copilot, title=title, markdown=markdown, source=source)
 
 
-async def serve(workspace: Workspace, host: str, port: int) -> web.AppRunner:
-    app = make_app(workspace)
+async def serve(workspace: Workspace, host: str, port: int, *, token: str | None = None,
+                extra_hosts: set[str] | None = None) -> web.AppRunner:
+    app = make_app(workspace, token=token, extra_hosts=extra_hosts)
     runner = web.AppRunner(app)
     await runner.setup()
     site = web.TCPSite(runner, host, port)
@@ -233,7 +238,10 @@ def main(argv: list[str] | None = None) -> int:
     import sys
 
     parser = argparse.ArgumentParser(description="Collaborative spec workspace GUI (localhost only).")
-    parser.add_argument("--port", type=int, default=8377)
+    parser.add_argument("--port", type=int, default=int(os.environ.get("BT_PORT", "8377")))
+    parser.add_argument("--host", default=os.environ.get("BT_HOST", "127.0.0.1"),
+                        help="bind address; use 0.0.0.0 only behind TLS-terminating ingress "
+                             "with BT_WORKSPACE_TOKEN set")
     parser.add_argument("--demo", action="store_true",
                         help="use the offline demo agent instead of Copilot")
     parser.add_argument("--spec", help="path to a Markdown spec file (demo or paste flow)")
@@ -336,8 +344,14 @@ def main(argv: list[str] | None = None) -> int:
                 workspace = create_workspace(markdown, title=title, source=source, copilot=copilot)
             if args.store:
                 workspace.store_path = args.store
-            runner = await serve(workspace, "127.0.0.1", args.port)
-            print(f"Workspace running at http://127.0.0.1:{args.port}/ (Ctrl-C to stop)")
+            token = os.environ.get("BT_WORKSPACE_TOKEN") or None
+            public_host = os.environ.get("BT_PUBLIC_HOST")
+            extra = {public_host} if public_host else set()
+            if args.host != "127.0.0.1" and not token:
+                print("Refusing to bind a non-local address without BT_WORKSPACE_TOKEN set.")
+                return 1
+            runner = await serve(workspace, args.host, args.port, token=token, extra_hosts=extra)
+            print(f"Workspace running at http://{args.host}:{args.port}/ (Ctrl-C to stop)")
             loop = asyncio.get_running_loop()
             if not workspace.messages:
                 loop.call_soon(workspace.start)
@@ -447,7 +461,24 @@ main { flex: 1; display: grid; grid-template-columns: 42% 58%; min-height: 0; }
 </main>
 <div id="live"></div>
 <script>
-const H = {"X-BT-Workspace": "1", "Content-Type": "application/json"};
+function headers() {
+  return {"X-BT-Workspace": localStorage.getItem("bt-token") || "1", "Content-Type": "application/json"};
+}
+async function authedFetch(url, options) {
+  options = options || {};
+  options.headers = headers();
+  let r = await fetch(url, options);
+  if (r.status === 403) {
+    const t = prompt("Workspace token (required by this deployment):");
+    if (t !== null) {
+      localStorage.setItem("bt-token", t);
+      options.headers = headers();
+      r = await fetch(url, options);
+    }
+  }
+  return r;
+}
+const H = headers();
 const esc = s => s.replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 let state = null;
 const liveText = {};
@@ -509,8 +540,8 @@ function renderMessage(m) {
     bar.innerHTML = '<button class="primary">Apply to spec</button><button>Reject</button>' +
       '<span style="font-size:11px;color:#666">replaces the spec; you stay the author of record</span>';
     const [apply, reject] = bar.querySelectorAll("button");
-    apply.onclick = () => fetch(`/api/messages/${m.id}/edit/apply`, {method: "POST", headers: H});
-    reject.onclick = () => fetch(`/api/messages/${m.id}/edit/reject`, {method: "POST", headers: H});
+    apply.onclick = () => authedFetch(`/api/messages/${m.id}/edit/apply`, {method: "POST"});
+    reject.onclick = () => authedFetch(`/api/messages/${m.id}/edit/reject`, {method: "POST"});
     d.appendChild(bar);
   } else if (m.edit) {
     const note = document.createElement("div");
@@ -523,7 +554,7 @@ function renderMessage(m) {
 async function postMessage(body, threadId) {
   body = (body || "").trim();
   if (!body) return;
-  await fetch("/api/messages", {method: "POST", headers: H,
+  await authedFetch("/api/messages", {method: "POST",
     body: JSON.stringify({body, thread_id: threadId || null})});
   if (threadId) {
     const input = document.querySelector(`.replybox input[data-thread="${threadId}"]`);
@@ -539,15 +570,15 @@ document.getElementById("composer-text").onkeydown = e => {
 };
 document.getElementById("btn-save").onclick = async () => {
   const note = prompt("Version note (optional)") || "";
-  const r = await fetch("/api/spec", {method: "PUT", headers: H,
+  const r = await authedFetch("/api/spec", {method: "PUT",
     body: JSON.stringify({markdown: document.getElementById("spec-md").value, note})});
   document.getElementById("save-note").textContent =
     r.ok ? "saved — agents are re-reading" : "save failed";
 };
 document.getElementById("btn-debate").onclick = () =>
-  fetch("/api/debate", {method: "POST", headers: H});
+  authedFetch("/api/debate", {method: "POST"});
 document.getElementById("btn-synth").onclick = () =>
-  fetch("/api/synthesize", {method: "POST", headers: H});
+  authedFetch("/api/synthesize", {method: "POST"});
 document.getElementById("btn-report").onclick = () => window.open("/api/report", "_blank");
 document.getElementById("btn-decide").onclick = async () => {
   const outcome = document.getElementById("decision-outcome").value;
@@ -556,7 +587,7 @@ document.getElementById("btn-decide").onclick = async () => {
       !confirm("A decision (" + state.decision.outcome + ") is already recorded. Replace it?")) return;
   const rationale = prompt("Rationale (recorded in the report)");
   if (rationale === null) return;
-  await fetch("/api/decision", {method: "POST", headers: H, body: JSON.stringify({outcome, rationale})});
+  await authedFetch("/api/decision", {method: "POST", body: JSON.stringify({outcome, rationale})});
 };
 function applyEvent(ev) {
   if (!state) return;
