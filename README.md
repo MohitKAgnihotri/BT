@@ -1,6 +1,6 @@
 # BT — AI Engineering Decision Platform
 
-> **Status:** Early design proposal · **Version:** 0.3 · **Last updated:** 2026-12-04
+> **Status:** Early design proposal · **Version:** 0.4 · **Last updated:** 2026-12-04
 
 BT is a model-agnostic, extensible platform proposal in which configurable AI agents help engineering teams investigate problems, develop options, challenge assumptions and produce traceable decisions—with people retaining authority.
 
@@ -55,12 +55,20 @@ Engineering decisions often require several kinds of expertise, evidence from di
 - [Milestone 3 plan](docs/milestone-3-plan.md)
 - [Work-item index](docs/work-items.md)
 
+### Milestone 4 — Agent execution and interaction model
+- [Milestone 4 plan](docs/milestone-4-plan.md)
+- [Milestone 4 tracking issue](https://github.com/MohitKAgnihotri/BT/issues/14)
+- [Invocation schema](schemas/invocation-v1.schema.json)
+- [Message envelope schema](schemas/message-v1.schema.json)
+- [Tool request schema](schemas/tool-request-v1.schema.json)
+- [Context snapshot schema](schemas/context-snapshot-v1.schema.json)
+
 ### Schemas and examples
 - [Core contracts](schemas/core-v1.schema.json)
 - [Role definition](schemas/role-v1.schema.json)
 - [Role catalogue](schemas/role-catalog-v1.schema.json)
 - [Squad definition](schemas/squad-v1.schema.json)
-- [Workflow definition](schemas/workflow-v1.schema.json)\n- [Invocation record](schemas/invocation-v1.schema.json)\n- [Message envelope](schemas/message-v1.schema.json)\n- [Tool request](schemas/tool-request-v1.schema.json)\n- [Context snapshot](schemas/context-snapshot-v1.schema.json)
+- [Workflow definition](schemas/workflow-v1.schema.json)
 - [Technical design review configuration](examples/technical-design-review/)
 
 These documents and schemas are proposed design baselines, not yet production compatibility promises.
@@ -107,25 +115,30 @@ Design status vocabulary: **Proposed**, **Accepted**, **Superseded** and **Rejec
 │   ├── agent-framework.md
 │   ├── contracts.md
 │   ├── workflow-state-machine.md
+│   ├── lifecycle-semantics.md
+│   ├── execution-and-context-model.md
+│   ├── security-and-data-governance.md
+│   ├── evaluation-model.md
+│   ├── review-rule-catalogue.md
+│   ├── design-review-report.md
 │   ├── squad-model.md
 │   ├── role-model.md
 │   ├── workflow-definition.md
 │   ├── configuration-validation.md
 │   ├── milestone-3-plan.md
+│   ├── milestone-4-plan.md
 │   ├── work-items.md
-│   ├── design-review-report.md
-│   ├── lifecycle-semantics.md
-│   ├── execution-and-context-model.md
-│   ├── security-and-data-governance.md
-│   ├── evaluation-model.md
-│   └── review-rule-catalogue.md
 │   └── decisions/
 ├── schemas/
 │   ├── core-v1.schema.json
 │   ├── role-v1.schema.json
 │   ├── role-catalog-v1.schema.json
 │   ├── squad-v1.schema.json
-│   └── workflow-v1.schema.json
+│   ├── workflow-v1.schema.json
+│   ├── invocation-v1.schema.json
+│   ├── message-v1.schema.json
+│   ├── tool-request-v1.schema.json
+│   └── context-snapshot-v1.schema.json
 ├── scripts/
 │   └── validate_config.py
 ├── tests/
