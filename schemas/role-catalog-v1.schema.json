@@ -3,5 +3,23 @@
   "title": "BT role catalogue v1",
   "type": "array",
   "minItems": 1,
-  "items": { "$ref": "role-v1.schema.json" }
+  "items": {
+    "type": "object",
+    "required": [
+      "id",
+      "name",
+      "version"
+    ],
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "name": {
+        "type": "string"
+      },
+      "version": {
+        "type": "string"
+      }
+    }
+  }
 }
