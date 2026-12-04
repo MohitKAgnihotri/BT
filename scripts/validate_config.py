@@ -171,7 +171,7 @@ def main() -> int:
 
     catalog_schema = load(SCHEMAS / "role-catalog-v1.schema.json")
     errors.extend(schema_errors(roles, catalog_schema, "roles.json"))
-    role_schema = load(SCHEMAS / "role-v1.schema.json")
+    workflow_ref = squad.get("workflow_ref", "")\n    ref_path = Path(workflow_ref)\n    if ref_path.is_absolute() or ".." in ref_path.parts:\n        errors.append("CFG-005 workflow_ref must be a local relative path inside the configuration bundle")\n    else:\n        resolved_workflow = (BUNDLE / ref_path).resolve()\n        try:\n            resolved_workflow.relative_to(BUNDLE.resolve())\n            if not resolved_workflow.is_file() or load(resolved_workflow).get("id") != workflow.get("id"):\n                errors.append("CFG-005 workflow_ref does not resolve to the supplied workflow definition")\n        except ValueError:\n            errors.append("CFG-005 workflow_ref escapes the configuration bundle")\n\n    role_schema = load(SCHEMAS / "role-v1.schema.json")
     for index, role in enumerate(roles):
         errors.extend(schema_errors(role, role_schema, f"roles.json[{index}]"))
     errors.extend(schema_errors(squad, load(SCHEMAS / "squad-v1.schema.json"), "squad.json"))
