@@ -1,4 +1,5 @@
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -16,25 +17,6 @@ ROOT = Path(__file__).resolve().parents[1]
 class WorkspaceBrowserTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.scratch = tempfile.TemporaryDirectory()
-        cls.process = subprocess.Popen(
-            [sys.executable, "-m", "tests.fixtures.workspace_browser_server",
-             cls.scratch.name], cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-            text=True)
-        ready = Path(cls.scratch.name) / "ready"
-        for _ in range(200):
-            if ready.exists():
-                break
-            if cls.process.poll() is not None:
-                raise RuntimeError(cls.process.communicate()[1])
-            time.sleep(0.05)
-        else:
-            cls.process.terminate()
-            cls.process.wait(timeout=10)
-            raise RuntimeError("browser fixture did not become ready")
-        cls.url = ready.read_text()
-        with urlopen(cls.url, timeout=5) as response:
-            assert response.status == 200
         cls.playwright = sync_playwright().start()
         cls.browser = cls.playwright.chromium.launch()
 
@@ -42,11 +24,27 @@ class WorkspaceBrowserTests(unittest.TestCase):
     def tearDownClass(cls):
         cls.browser.close()
         cls.playwright.stop()
-        cls.process.terminate()
-        cls.process.communicate(timeout=10)
-        cls.scratch.cleanup()
 
     def setUp(self):
+        self.scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(self.scratch.cleanup)
+        self.process = subprocess.Popen(
+            [sys.executable, "-m", "tests.fixtures.workspace_browser_server",
+             self.scratch.name], cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            text=True)
+        self.addCleanup(self.stop_server)
+        ready = Path(self.scratch.name) / "ready"
+        for _ in range(200):
+            if ready.exists():
+                break
+            if self.process.poll() is not None:
+                raise RuntimeError(self.process.communicate()[1])
+            time.sleep(0.05)
+        else:
+            raise RuntimeError("browser fixture did not become ready")
+        self.url = ready.read_text()
+        with urlopen(self.url, timeout=5) as response:
+            assert response.status == 200
         self.context = self.browser.new_context()
         self.addCleanup(self.context.close)
         self.page = self.context.new_page()
@@ -54,6 +52,11 @@ class WorkspaceBrowserTests(unittest.TestCase):
         self.page.on("dialog", lambda dialog: (self.dialogs.append(dialog.type), dialog.dismiss()))
         self.page.goto(self.url)
         self.page.locator("#document .spec-section").first.wait_for()
+
+    def stop_server(self):
+        if self.process.poll() is None:
+            self.process.terminate()
+        self.process.communicate(timeout=10)
 
     def test_rendered_read_mode_and_edit_cancel_save(self):
         page = self.page
@@ -68,7 +71,7 @@ class WorkspaceBrowserTests(unittest.TestCase):
         page.locator("#spec-editor").fill(before + "\nSaved.\n")
         page.locator("#version-note").fill("Browser save")
         page.get_by_role("button", name="Save version", exact=True).click()
-        page.wait_for_function("document.querySelector('#document').textContent.includes('Saved.')")
+        page.wait_for_function("() => document.querySelector('#document').textContent.includes('Saved.')")
         self.assertEqual([], self.dialogs)
 
     def test_no_external_content_requests(self):
@@ -139,8 +142,69 @@ class WorkspaceBrowserTests(unittest.TestCase):
         second = other.locator("#spec-editor")
         second.fill(second.input_value() + "\nOther saved version\n")
         other.get_by_role("button", name="Save version", exact=True).click()
-        self.page.wait_for_function("document.querySelector('#spec-version').textContent !== 'v1'")
+        self.page.wait_for_function("() => document.querySelector('#spec-version').textContent !== 'v1'")
         self.assertIn("My unsaved draft", editor.input_value())
         self.page.get_by_role("button", name="Save version", exact=True).click()
         self.page.locator("#error").filter(has_text="spec has changed").wait_for()
         self.assertIn("My unsaved draft", editor.input_value())
+
+    def test_suggestion_diff_accept_history_and_inline_decision(self):
+        page = self.page
+        page.locator("#comment-body").fill("@implementation-specialist Suggest measurable criteria")
+        page.get_by_role("button", name="Post comment", exact=True).click()
+        suggestion = page.locator(".message").filter(has=page.get_by_role(
+            "button", name="Accept suggestion", exact=True)).first
+        suggestion.wait_for()
+        self.assertIn("Acceptance criteria", suggestion.locator(".diff").inner_text())
+        suggestion.get_by_role("button", name="Accept suggestion", exact=True).click()
+        page.wait_for_function(
+            "() => document.querySelector('#document').textContent.includes('Acceptance criteria')")
+        page.get_by_role("button", name="Page history", exact=True).click()
+        page.locator("#compare-from").select_option("1")
+        page.locator("#compare-to").select_option(label=page.locator(
+            "#compare-to option").last.inner_text())
+        page.get_by_role("button", name="Compare versions", exact=True).click()
+        page.locator("#history .diff").filter(has_text="Acceptance criteria").wait_for()
+        page.get_by_role("button", name="Record decision", exact=True).click()
+        page.locator("#rationale").fill("Reviewed the criteria")
+        page.get_by_role("button", name="Record outcome", exact=True).click()
+        page.wait_for_function("() => document.querySelector('#spec-version').textContent.includes('accept')")
+        self.assertEqual([], self.dialogs)
+
+    def test_display_name_and_reaction_toggle(self):
+        page = self.page
+        page.get_by_role("button", name="Your name", exact=True).click()
+        page.locator("#display-name").fill("Test reader")
+        page.get_by_role("button", name="Save name", exact=True).click()
+        page.locator("#comment-body").fill("My named feedback")
+        page.get_by_role("button", name="Post comment", exact=True).click()
+        message = page.locator(".message").filter(has_text="My named feedback").last
+        message.wait_for()
+        self.assertIn("Test reader", message.locator(".meta").inner_text())
+        agree = message.get_by_role("button", name=re.compile(r"^👍 Agree"))
+        agree.click()
+        message.get_by_role("button", name="👍 Agree (1)", exact=True).wait_for()
+        message.get_by_role("button", name="👍 Agree (1)", exact=True).click()
+        message.get_by_role("button", name="👍 Agree (0)", exact=True).wait_for()
+        page.reload()
+        page.locator("#document .spec-section").first.wait_for()
+        page.locator(".message").filter(has_text="My named feedback").last.wait_for()
+        self.assertEqual([], self.dialogs)
+
+    def test_suggestion_rejection_and_changed_target_conflict(self):
+        page = self.page
+        page.locator("#comment-body").fill("@implementation-specialist Suggest criteria")
+        page.get_by_role("button", name="Post comment", exact=True).click()
+        accept = page.get_by_role("button", name="Accept suggestion", exact=True).first
+        accept.wait_for()
+        page.get_by_role("button", name="Edit spec", exact=True).click()
+        editor = page.locator("#spec-editor")
+        editor.fill(editor.input_value().replace("Build it.", "Build something else."))
+        page.get_by_role("button", name="Save version", exact=True).click()
+        page.get_by_role("button", name="Outdated", exact=False).click()
+        accept.click()
+        page.locator("#error").filter(has_text="changed").wait_for()
+        self.assertNotIn("Acceptance criteria", page.locator("#document").inner_text())
+        page.get_by_role("button", name="Reject suggestion", exact=True).first.click()
+        page.locator(".message").filter(has_text="Suggestion rejected").wait_for()
+        self.assertEqual([], self.dialogs)

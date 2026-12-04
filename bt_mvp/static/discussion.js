@@ -1,5 +1,6 @@
 import {request, showError} from "./api.js";
 import {focusAnchor} from "./document.js";
+import {renderDiff} from "./history.js";
 
 const turns = new Map();
 let refresh = () => {};
@@ -82,6 +83,23 @@ export function renderDiscussion(state, filters) {
       const author = state.participants.find(p => p.id === m.author)?.name || m.author;
       message.append(node("div", `${author} · ${m.kind} · v${m.spec_version}`, "meta"),
         node("p", m.body));
+      const reactions = node("div", undefined, "toolbar");
+      for (const [reaction, label] of [["agree", "👍 Agree"], ["disagree", "👎 Disagree"]]) {
+        const count = Object.values(m.reactions || {}).filter(r => r === reaction).length;
+        const b = button(`${label} (${count})`, () => post(
+          `/api/messages/${m.id}/reaction`, {reaction}));
+        b.setAttribute("aria-pressed", String(m.reactions?.[actor()] === reaction));
+        reactions.append(b);
+      }
+      message.append(reactions);
+      if (m.suggestion) {
+        message.append(renderDiff(m.suggestion.diff));
+        if (m.edit_status === "pending") {
+          for (const [action, label] of [["apply", "Accept suggestion"], ["reject", "Reject suggestion"]])
+            message.append(button(label, () => post(`/api/messages/${m.id}/edit/${action}`,
+              {expected_version: state.spec.version})));
+        } else message.append(node("p", `Suggestion ${m.edit_status}`, "status"));
+      } else if (m.edit) message.append(node("p", "Legacy whole-spec proposal: request a section suggestion.", "status"));
       if (m.kind === "question" && !m.answered && m.addressed_to.includes("human"))
         message.append(button("Mark answered", () => post(`/api/messages/${m.id}/answer`, {})));
       card.append(message);

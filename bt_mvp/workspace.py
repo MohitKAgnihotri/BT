@@ -872,16 +872,26 @@ def render_workspace_report(workspace: Workspace) -> str:
     lines.extend(["", f"## Final spec (v{workspace.spec.version})", "",
                   _inert_output(workspace.spec.markdown.strip()), "", "## Discussion"])
     for thread in snapshot["threads"]:
-        section = thread["section"] or "General"
+        section = ((thread["anchor"] or {}).get("quote") or thread["section"] or "General")
         lines.extend(["", f"### {_escape_markdown(section)}: {_escape_markdown(thread['title'])}",
-                      ""])
+                      "", f"Status: {thread['status']}; outdated: {thread['outdated']}; "
+                      f"needs you: {thread['needs_you']}", ""])
         for message in workspace.thread_messages(thread["id"]):
             disposition = f", edit {message.edit_status}" if message.edit is not None else ""
+            author = workspace.participants.get(message.author)
             lines.append(
-                f"- **{_escape_markdown(message.author)}** ({_escape_markdown(message.kind)}, "
+                f"- **{_escape_markdown(author.name if author else message.author)}** ({_escape_markdown(message.kind)}, "
                 f"spec v{message.spec_version}{disposition}):"
             )
             lines.extend(["", _inert_output(message.body.strip()), ""])
+            if message.reactions:
+                reactions = {workspace.participants[p].name if p in workspace.participants else p: r
+                             for p, r in message.reactions.items()}
+                lines.extend(["Reactions:", _inert_output(json.dumps(reactions)), ""])
+            if message.suggestion:
+                lines.extend(["Suggested section replacement:", _inert_output(message.edit), ""])
+            if message.kind == "question":
+                lines.append(f"Answered: {message.answered}")
     lines.extend(["", "## Human decision", ""])
     if workspace.decision is None:
         lines.append("No decision has been recorded.")
@@ -893,5 +903,9 @@ def render_workspace_report(workspace: Workspace) -> str:
             "",
             _inert_output(decision.rationale or "(no rationale given)"),
         ])
+        if decision.spec_version != workspace.spec.version:
+            lines.append("This decision applies to an older version, not the current spec.")
+    if workspace.publish_receipt:
+        lines.extend(["", "## Publication", _inert_output(json.dumps(workspace.publish_receipt)), ""])
     lines.append("")
     return "\n".join(lines)
