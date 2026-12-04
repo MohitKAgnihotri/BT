@@ -63,7 +63,12 @@
             "tool_result",
             "workflow_event",
             "external",
-            "agent_run"
+            "agent_run",
+            "role",
+            "stage_definition",
+            "participant",
+            "context_snapshot",
+            "output_contract"
           ]
         },
         "identity": {
@@ -210,6 +215,13 @@
         },
         "completed_at": {
           "$ref": "#/$defs/Timestamp"
+        },
+        "role_slot_ids": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/Id"
+          }
         }
       },
       "allOf": [
