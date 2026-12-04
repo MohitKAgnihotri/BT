@@ -351,7 +351,8 @@ class Workspace:
             thread = self._thread_for(section, replies_to, author, body)
         if replies_to and not any(m.id == replies_to for m in self.messages):
             replies_to = None
-        mentions = [m for m in _MENTION.findall(body) if m in self.roles]
+        prose = re.sub(r"```[\s\S]*?```|`[^`]*`", "", body)
+        mentions = [m for m in _MENTION.findall(prose) if m in self.roles]
         message = Message(_short_id(), thread.id, author, kind, body, thread.section, replies_to,
                           spec_version if spec_version is not None else self.spec.version,
                           _now(), mentions)
@@ -556,6 +557,9 @@ class Workspace:
             for m in capped
         ]
         task = _MODE_TASKS[mode]
+        if mode == "respond" and trigger is not None and trigger.author != HUMAN:
+            task = ("Engage with the participant who addressed you. Agree, challenge or refine "
+                    "their point with reasons; keep it in their thread.")
         trigger_text = ""
         if trigger is not None:
             if trigger.author == HUMAN:

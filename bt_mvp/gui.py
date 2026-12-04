@@ -536,14 +536,17 @@ function authorColor(author) {
   return `hsl(${h}, 55%, 45%)`;
 }
 function renderMarkdown(text) {
+  const protectedSpans = [];
+  const stash = html => { protectedSpans.push(html); return "\u0000" + (protectedSpans.length - 1) + "\u0000"; };
   let html = esc(text);
-  html = html.replace(/```([\s\S]*?)```/g, (_, code) => "<code class=\"block\">" + code + "</code>");
-  html = html.replace(/`([^`]+)`/g, "<code>$1</code>");
+  html = html.replace(/```([\s\S]*?)```/g, (_, code) => stash("<code class=\"block\">" + code + "</code>"));
+  html = html.replace(/`([^`]+)`/g, (_, code) => stash("<code>" + code + "</code>"));
   html = html.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
   html = html.replace(/\*([^*]+)\*/g, "<em>$1</em>");
   html = html.replace(/^#{1,4} (.+)$/gm, "<strong>$1</strong>");
   html = html.replace(/^- (.+)$/gm, "• $1");
   html = html.replace(/(@[a-z][a-z0-9-]*)/g, "<span class=\"mention\">$1</span>");
+  html = html.replace(/\u0000(\d+)\u0000/g, (_, i) => protectedSpans[+i]);
   return html;
 }
 let state = null;

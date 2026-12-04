@@ -353,3 +353,13 @@ class SeamlessRoutingTests(unittest.IsolatedAsyncioTestCase):
         chain_depth = workspace._MAX_MENTION_DEPTH
         self.assertEqual(3, chain_depth)
         await workspace.close()
+
+class MentionInCodeTests(unittest.IsolatedAsyncioTestCase):
+    async def test_mentions_inside_code_are_ignored(self):
+        workspace = make_workspace()
+        message = workspace._add_message("risk-reviewer", "comment",
+                                         "see `@independent-critic` and ```\n@synthesizer\n```")
+        self.assertEqual([], message.mentions)
+        real = workspace._add_message("risk-reviewer", "comment", "@independent-critic thoughts?")
+        self.assertEqual(["independent-critic"], real.mentions)
+        await workspace.close()
