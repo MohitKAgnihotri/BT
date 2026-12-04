@@ -64,6 +64,10 @@ This is compatibility at the adapter boundary, not a promise that every feature 
 | M4-06 | Finalize tool gateway authorization and result contract | Tool request/result and approval semantics | Deny-by-default server-side authorization; approval binds exact action, arguments, target, scope and expiry |
 | M4-07 | Build reference execution trace and contract validation | Read-only execution trace, schemas, validator and negative fixtures | End-to-end records are internally consistent; deterministic checks pass; runtime-only controls are identified |
 
+### Cross-cutting collaboration capability
+
+[Collaboration & Feedback Management requirements](collaboration-feedback-requirements.md) and [architecture](collaboration-feedback-design.md) define a cross-cutting domain capability. It coordinates with M4-04 (durable typed messaging), M4-05 (context ACL/provenance and reviewer isolation) and M4-06 (action-time authorization). CFM adds structured comments, annotations, constraints, feedback, acknowledgement and resolution semantics; it must not duplicate or bypass those work items. Its domain/schema/visibility work may proceed after M4-01 terminology stabilizes, while UI implementation is deferred to the reference implementation milestone.
+
 ## Proposed sequencing
 
 1. **Model alignment:** M4-01 first; it establishes the vocabulary used by all later work.
