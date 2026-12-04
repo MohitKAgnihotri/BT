@@ -237,15 +237,29 @@
             ]
           },
           "then": {
-            "required": [
-              "waiver_ref",
-              "skip_reason"
-            ],
-            "properties": {
-              "skip_policy": {
-                "const": "explicit_waiver"
+            "anyOf": [
+              {
+                "properties": {
+                  "required": {
+                    "const": false
+                  },
+                  "skip_policy": {
+                    "const": "optional_only"
+                  }
+                }
+              },
+              {
+                "required": [
+                  "waiver_ref",
+                  "skip_reason"
+                ],
+                "properties": {
+                  "skip_policy": {
+                    "const": "explicit_waiver"
+                  }
+                }
               }
-            }
+            ]
           }
         }
       ]
@@ -418,6 +432,9 @@
         },
         "diagnostic_ref": {
           "$ref": "#/$defs/Reference"
+        },
+        "runtime_identity": {
+          "$ref": "#/$defs/RuntimeIdentity"
         }
       }
     },
@@ -629,8 +646,53 @@
               "delivered_at"
             ]
           }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "acknowledged"
+              }
+            },
+            "required": [
+              "status"
+            ]
+          },
+          "then": {
+            "required": [
+              "acknowledged_at"
+            ]
+          }
         }
       ]
+    },
+    "RuntimeIdentity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "provider",
+        "adapter_id",
+        "surface",
+        "native_id"
+      ],
+      "properties": {
+        "provider": {
+          "type": "string",
+          "minLength": 1
+        },
+        "adapter_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "surface": {
+          "type": "string",
+          "minLength": 1
+        },
+        "native_id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Opaque provider-native identifier; only meaningful inside the provider/adapter/surface namespace."
+        }
+      }
     }
   }
 }
