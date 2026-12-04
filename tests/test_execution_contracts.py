@@ -44,6 +44,34 @@ class ExecutionContractTests(unittest.TestCase):
         del invalid["stage_run_ref"]
         self.assertTrue(validate_record("AssignmentV2", invalid))
 
+    def test_pending_decision_has_no_outcome(self):
+        decision = {"identity": identity("decision", "d1"),
+                    "task_ref": ref("task", "t1"),
+                    "task_iteration_ref": ref("task_iteration", "ti1"),
+                    "decision_owner": "human-owner", "record_status": "pending",
+                    "rationale": "Awaiting review", "artifact_refs": [],
+                    "recorded_at": "2026-12-04T00:00:00Z"}
+        self.assertEqual([], validate_record("DecisionV2", decision))
+        decision["outcome"] = "accept"
+        self.assertTrue(validate_record("DecisionV2", decision))
+
+    def test_recorded_decision_requires_outcome(self):
+        decision = {"identity": identity("decision", "d1"),
+                    "task_ref": ref("task", "t1"),
+                    "task_iteration_ref": ref("task_iteration", "ti1"),
+                    "decision_owner": "human-owner", "record_status": "recorded",
+                    "rationale": "Accepted", "artifact_refs": [],
+                    "recorded_at": "2026-12-04T00:00:00Z"}
+        self.assertTrue(validate_record("DecisionV2", decision))
+
+    def test_optional_stage_may_be_skipped_without_waiver(self):
+        stage = {"identity": identity("stage_run", "s1"),
+                 "workflow_run_ref": ref("workflow_run", "r1"),
+                 "stage_definition_ref": ref("stage_definition", "d1"),
+                 "status": "skipped", "required": False,
+                 "skip_policy": "optional_only", "created_at": "2026-12-04T00:00:00Z"}
+        self.assertEqual([], validate_record("StageRunV2", stage))
+
     def test_skipped_stage_requires_explicit_waiver(self):
         stage = {"identity": identity("stage_run", "s1"),
                  "workflow_run_ref": ref("workflow_run", "r1"),
