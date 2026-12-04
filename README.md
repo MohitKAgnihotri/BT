@@ -40,6 +40,7 @@ Engineering decisions often require several kinds of expertise, evidence from di
 - [Core domain contracts](docs/contracts.md)
 - [Task workflow state machine](docs/workflow-state-machine.md)
 - [Lifecycle semantics](docs/lifecycle-semantics.md)
+- [Canonical execution domain model (M4-01)](docs/execution-domain-model.md)
 - [Execution and context model](docs/execution-and-context-model.md)
 - [Security and data governance](docs/security-and-data-governance.md)
 - [Evaluation and reproducibility](docs/evaluation-model.md)
