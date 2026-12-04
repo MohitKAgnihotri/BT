@@ -1,0 +1,184 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "BT squad definition v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "name",
+    "version",
+    "purpose",
+    "members",
+    "workflow_ref",
+    "governance"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{1,63}$"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 120
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^[0-9]+\\\\.[0-9]+(\\\\.[0-9]+)?$"
+    },
+    "purpose": {
+      "type": "string",
+      "minLength": 1
+    },
+    "members": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "slot_id",
+          "role_ref",
+          "role_version",
+          "required",
+          "min_participants",
+          "max_participants"
+        ],
+        "properties": {
+          "slot_id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_-]{1,63}$"
+          },
+          "role_ref": {
+            "type": "string",
+            "minLength": 1
+          },
+          "role_version": {
+            "type": "string"
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "min_participants": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "max_participants": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "participant_types": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "agent",
+                "human",
+                "hybrid"
+              ]
+            }
+          },
+          "description": {
+            "type": "string"
+          }
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "required": {
+                  "const": true
+                }
+              },
+              "required": [
+                "required"
+              ]
+            },
+            "then": {
+              "properties": {
+                "min_participants": {
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "required": {
+                  "const": false
+                }
+              },
+              "required": [
+                "required"
+              ]
+            },
+            "then": {
+              "properties": {
+                "min_participants": {
+                  "minimum": 0
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    "workflow_ref": {
+      "type": "string",
+      "minLength": 1
+    },
+    "execution_defaults": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "max_parallel_assignments": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "default_timeout_seconds": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "default_max_attempts": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10
+        }
+      }
+    },
+    "governance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "human_decision_owner_required",
+        "preserve_dissent",
+        "required_review_failure_policy"
+      ],
+      "properties": {
+        "human_decision_owner_required": {
+          "const": true
+        },
+        "preserve_dissent": {
+          "const": true
+        },
+        "required_review_failure_policy": {
+          "type": "string",
+          "enum": [
+            "block",
+            "explicit_waiver"
+          ]
+        },
+        "approval_required_for_capabilities": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "metadata": {
+      "type": "object"
+    }
+  }
+}
