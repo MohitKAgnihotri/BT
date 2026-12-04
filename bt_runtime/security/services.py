@@ -43,6 +43,7 @@ class ContextService:
         if not workspace_id:
             raise PermissionError("workspace is required")
         items = []
+        policy_versions = set()
         for reference in references:
             resource = self.catalog.describe(reference)
             if resource is None or resource.workspace_id != workspace_id:
@@ -58,6 +59,7 @@ class ContextService:
                 self._audit("context.delivery.denied", principal.principal_ref, reference,
                             after.reason, after.policy_version)
                 continue
+            policy_versions.add(after.policy_version)
             items.append({
                 "reference": reference,
                 "content_digest": canonical_digest(content),
@@ -70,10 +72,12 @@ class ContextService:
             })
             self._audit("context.read.allowed", principal.principal_ref, reference,
                         "allowed", after.policy_version)
+        if len(policy_versions) > 1:
+            raise RuntimeError("authorization policy changed during context assembly")
         snapshot = {
             "id": snapshot_id, "workspace_id": workspace_id,
             "captured_at": self.clock.now().isoformat(), "items": items,
-            "policy_version": items[-1]["acl_decision_ref"].rsplit(":", 1)[-1] if items else "unresolved",
+            "policy_version": next(iter(policy_versions), "unresolved"),
         }
         snapshot["digest"] = canonical_digest(snapshot)
         errors = list(self.validator.iter_errors(snapshot))
