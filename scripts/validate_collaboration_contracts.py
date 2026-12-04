@@ -72,6 +72,9 @@ def validate_collaboration_graph(records: dict[str, list[dict[str, Any]]],
             errors.append(f"{owner}: expected {sorted(kinds)} reference, got {ref.get('kind')}")
             return None
         key = _refkey(ref)
+        if ref["identity"].get("entity_type") != ref["kind"]:
+            errors.append(f"{owner}: reference kind and identity entity_type differ")
+            return None
         if workspace and key[0] != workspace:
             errors.append(f"{owner}: reference crosses workspace")
             return None
@@ -228,12 +231,20 @@ def validate_collaboration_graph(records: dict[str, list[dict[str, Any]]],
                 release = resolve(record.get("release_ref"), "review_release", owner, workspace)
                 if record["status"] == "released" and not release:
                     errors.append(f"{owner}: released session requires a release record")
+                if record["status"] == "isolated" and release:
+                    errors.append(f"{owner}: isolated session cannot already reference a release")
                 if release and release.get("session_ref") != {"kind": "review_session", "identity": record["identity"]}:
                     errors.append(f"{owner}: release record belongs to a different review session")
             elif collection == "ReviewSubmission":
                 session = resolve(record["session_ref"], "review_session", owner, workspace)
                 if session and record["reviewer_principal_id"] not in session["reviewer_principal_ids"]:
                     errors.append(f"{owner}: reviewer is not assigned to session")
+                duplicates = [x for x in records.get("ReviewSubmission", [])
+                              if x["session_ref"] == record["session_ref"]
+                              and x["reviewer_principal_id"] == record["reviewer_principal_id"]
+                              and x["identity"] != record["identity"]]
+                if duplicates:
+                    errors.append(f"{owner}: reviewer has multiple first-pass submissions for one session")
                 for artifact_ref in record["artifact_snapshot_refs"]:
                     resolve(artifact_ref, {"artifact", "evidence"}, owner, workspace)
                 for finding_ref in record["finding_refs"]:
@@ -254,4 +265,10 @@ def validate_collaboration_graph(records: dict[str, list[dict[str, Any]]],
                 resolve(record["subject_ref"], {"comment", "annotation", "constraint", "feedback", "resolution", "review_session"}, owner, workspace)
                 if record.get("causation_id") == record["identity"]["local_id"]:
                     errors.append(f"{owner}: event cannot cause itself")
+                if record.get("causation_id") is not None:
+                    causes = [x for x in records.get("CollaborationEvent", [])
+                              if x["identity"]["workspace_id"] == workspace
+                              and x["identity"]["local_id"] == record["causation_id"]]
+                    if not causes:
+                        errors.append(f"{owner}: causation_id does not resolve to a same-workspace collaboration event")
     return errors
