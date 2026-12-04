@@ -1,0 +1,172 @@
+{
+  "id": "technical-design-review-flow",
+  "name": "Technical Design Review Flow",
+  "version": "1.0",
+  "purpose": "Run independent read-only analysis, challenge and synthesis, then request a human decision.",
+  "stages": [
+    {
+      "id": "plan",
+      "name": "Intake and planning",
+      "type": "planning",
+      "target_slots": [
+        "coordinator"
+      ],
+      "execution_mode": "sequential",
+      "depends_on": [],
+      "required_inputs": [
+        "task"
+      ],
+      "produces": [
+        "review-plan"
+      ],
+      "completion_criteria": [
+        "Scope and constraints captured",
+        "Required review assignments defined"
+      ],
+      "failure_policy": "block",
+      "max_attempts": 2,
+      "timeout_seconds": 300
+    },
+    {
+      "id": "investigate",
+      "name": "Independent investigation",
+      "type": "investigation",
+      "target_slots": [
+        "architecture",
+        "implementation",
+        "risk"
+      ],
+      "execution_mode": "parallel",
+      "depends_on": [
+        "plan"
+      ],
+      "required_inputs": [
+        "design-material"
+      ],
+      "produces": [
+        "architecture-findings",
+        "implementation-findings",
+        "risk-register"
+      ],
+      "completion_criteria": [
+        "Each required reviewer submits validated findings"
+      ],
+      "failure_policy": "block",
+      "max_attempts": 2,
+      "timeout_seconds": 900
+    },
+    {
+      "id": "critic",
+      "name": "Independent critique",
+      "type": "critique",
+      "target_slots": [
+        "critic"
+      ],
+      "execution_mode": "sequential",
+      "depends_on": [
+        "investigate"
+      ],
+      "required_inputs": [
+        "design-material"
+      ],
+      "produces": [
+        "challenge-findings"
+      ],
+      "completion_criteria": [
+        "Critic records challenges and evidence gaps"
+      ],
+      "failure_policy": "block",
+      "max_attempts": 2,
+      "timeout_seconds": 600
+    },
+    {
+      "id": "synthesis",
+      "name": "Synthesis",
+      "type": "synthesis",
+      "target_slots": [
+        "synthesizer"
+      ],
+      "execution_mode": "sequential",
+      "depends_on": [
+        "critic"
+      ],
+      "required_inputs": [
+        "architecture-findings",
+        "implementation-findings",
+        "risk-register",
+        "challenge-findings"
+      ],
+      "produces": [
+        "review-synthesis"
+      ],
+      "completion_criteria": [
+        "Options and trade-offs presented",
+        "Dissent and uncertainty retained"
+      ],
+      "failure_policy": "block",
+      "max_attempts": 2,
+      "timeout_seconds": 600
+    },
+    {
+      "id": "human-review",
+      "name": "Human decision",
+      "type": "human_review",
+      "target_slots": [
+        "decision-owner"
+      ],
+      "execution_mode": "sequential",
+      "depends_on": [
+        "synthesis"
+      ],
+      "required_inputs": [
+        "review-synthesis"
+      ],
+      "produces": [
+        "decision-record"
+      ],
+      "completion_criteria": [
+        "Decision owner records an outcome and rationale"
+      ],
+      "failure_policy": "block",
+      "human_checkpoint": {
+        "required": true,
+        "decision_owner_required": true,
+        "allowed_outcomes": [
+          "accept",
+          "reject",
+          "defer",
+          "request_changes"
+        ]
+      }
+    },
+    {
+      "id": "close-out",
+      "name": "Close out",
+      "type": "close_out",
+      "target_slots": [
+        "coordinator"
+      ],
+      "execution_mode": "sequential",
+      "depends_on": [
+        "human-review"
+      ],
+      "required_inputs": [
+        "decision-record"
+      ],
+      "produces": [
+        "review-summary"
+      ],
+      "completion_criteria": [
+        "Decision and artifacts are linked to the task"
+      ],
+      "failure_policy": "block",
+      "max_attempts": 1,
+      "timeout_seconds": 120
+    }
+  ],
+  "completion_policy": {
+    "human_decision_required": true,
+    "required_stages_must_succeed": true,
+    "allow_explicit_waiver": true
+  }
+}
