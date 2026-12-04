@@ -64,3 +64,9 @@ class GuiApiTests(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class HostGuardTests(unittest.IsolatedAsyncioTestCase):
+    async def test_non_local_host_rejected(self):
+        client, workspace = await make_client(self)
+        response = await client.get("/api/state", headers={"Host": "evil.example.com"})
+        self.assertEqual(403, response.status)

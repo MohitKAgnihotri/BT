@@ -78,8 +78,19 @@ def _json(data: Any, status: int = 200) -> web.Response:
                         content_type="application/json")
 
 
+LOCAL_HOSTNAMES = {"127.0.0.1", "localhost", "::1", "[::1]"}
+
+
+@web.middleware
+async def host_guard(request: web.Request, handler):
+    host = request.headers.get("Host", "").split(":")[0].lower()
+    if host not in LOCAL_HOSTNAMES:
+        return _json({"error": "untrusted host"}, status=403)
+    return await handler(request)
+
+
 def make_app(workspace: Workspace) -> web.Application:
-    app = web.Application()
+    app = web.Application(middlewares=[host_guard])
     app["workspace"] = workspace
 
     async def require_header(request: web.Request) -> web.Response | None:
@@ -403,11 +414,14 @@ function render() {
     " · sha256 " + state.spec.digest.slice(0, 12) +
     (state.decision ? " · decision: " + state.decision.outcome : "");
   const specEl = document.getElementById("spec-md");
-  if (document.activeElement !== specEl && specEl.value !== state.spec.markdown) {
+  if (specEl.dataset.version !== String(state.spec.version)) {
     specEl.value = state.spec.markdown;
+    specEl.dataset.version = String(state.spec.version);
   }
   renderParticipants();
   const box = document.getElementById("threads");
+  const drafts = {};
+  box.querySelectorAll(".replybox input").forEach(i => { if (i.value) drafts[i.dataset.thread] = i.value; });
   box.innerHTML = "";
   for (const t of state.threads) {
     const div = document.createElement("div");
@@ -420,6 +434,8 @@ function render() {
     rb.className = "replybox";
     rb.innerHTML = '<input placeholder="Reply in this thread"><button>Reply</button>';
     const input = rb.querySelector("input");
+    input.dataset.thread = t.id;
+    if (drafts[t.id]) input.value = drafts[t.id];
     rb.querySelector("button").onclick = () => postMessage(input.value, t.id);
     input.onkeydown = e => { if (e.key === "Enter") postMessage(input.value, t.id); };
     div.appendChild(rb);
@@ -476,7 +492,10 @@ document.getElementById("btn-report").onclick = () => window.open("/api/report",
 document.getElementById("btn-decide").onclick = async () => {
   const outcome = document.getElementById("decision-outcome").value;
   if (!outcome) return;
-  const rationale = prompt("Rationale (recorded in the report)") || "";
+  if (state && state.decision &&
+      !confirm("A decision (" + state.decision.outcome + ") is already recorded. Replace it?")) return;
+  const rationale = prompt("Rationale (recorded in the report)");
+  if (rationale === null) return;
   await fetch("/api/decision", {method: "POST", headers: H, body: JSON.stringify({outcome, rationale})});
 };
 function applyEvent(ev) {

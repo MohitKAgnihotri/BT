@@ -147,7 +147,8 @@ def parse_agent_messages(text: str) -> list[dict[str, Any]]:
             body = item["body"].strip()
             if not body:
                 continue
-            kind = item.get("kind") if item.get("kind") in MESSAGE_KINDS else "comment"
+            raw_kind = item.get("kind")
+            kind = raw_kind if isinstance(raw_kind, str) and raw_kind in MESSAGE_KINDS else "comment"
             section = item.get("section") if isinstance(item.get("section"), str) else None
             replies_to = item.get("replies_to") if isinstance(item.get("replies_to"), str) else None
             edit = item.get("edit")
@@ -264,7 +265,7 @@ class Workspace:
 
     def _add_message(self, author: str, kind: str, body: str, *, section: str | None = None,
                      replies_to: str | None = None, thread_id: str | None = None,
-                     edit: str | None = None) -> Message:
+                     edit: str | None = None, spec_version: int | None = None) -> Message:
         if thread_id is not None and thread_id in self.threads:
             thread = self.threads[thread_id]
         else:
@@ -273,7 +274,8 @@ class Workspace:
             replies_to = None
         mentions = [m for m in _MENTION.findall(body) if m in self.roles]
         message = Message(_short_id(), thread.id, author, kind, body, thread.section, replies_to,
-                          self.spec.version, _now(), mentions)
+                          spec_version if spec_version is not None else self.spec.version,
+                          _now(), mentions)
         if edit and kind == "proposal":
             message.edit = edit
             message.edit_status = "pending"
@@ -392,6 +394,7 @@ class Workspace:
             self._set_status(agent_id, "queued", _MODE_LABELS[mode])
             async with self._semaphore:
                 self._set_status(agent_id, "thinking", _MODE_LABELS[mode])
+                turn_spec_version = self.spec.version
                 prompt = self._agent_prompt(role, mode, trigger)
                 self._emit("agent_turn_started", participant=agent_id, turn=turn_id, mode=mode,
                            spec_version=self.spec.version,
@@ -417,7 +420,8 @@ class Workspace:
                         thread_id = default_thread
                     self._add_message(agent_id, item["kind"], item["body"],
                                       section=item["section"], replies_to=item["replies_to"],
-                                      thread_id=thread_id, edit=item.get("edit"))
+                                      thread_id=thread_id, edit=item.get("edit"),
+                                      spec_version=turn_spec_version)
                 self._emit("agent_turn_completed", participant=agent_id, turn=turn_id)
                 self._set_status(agent_id, "idle")
 
@@ -441,10 +445,14 @@ class Workspace:
             visible = self.thread_messages(trigger.thread_id)
         else:
             visible = self.messages
+        if mode == "synthesize":
+            capped = visible
+        else:
+            capped = visible[-_MAX_THREAD_CONTEXT:]
         history = [
             {"id": m.id, "author": m.author, "kind": m.kind, "section": m.section,
              "replies_to": m.replies_to, "spec_version": m.spec_version, "body": m.body}
-            for m in visible[-_MAX_THREAD_CONTEXT:]
+            for m in capped
         ]
         task = _MODE_TASKS[mode]
         trigger_text = ""

@@ -196,3 +196,35 @@ class EditProposalTests(unittest.IsolatedAsyncioTestCase):
         items = parse_agent_messages(payload)
         self.assertIsNone(items[0]["edit"])
         self.assertEqual("# New spec", items[1]["edit"])
+
+class RegressionTests(unittest.TestCase):
+    def test_unhashable_kind_does_not_crash_parser(self):
+        items = parse_agent_messages('{"messages": [{"kind": ["x"], "body": "hi"}]}')
+        self.assertEqual(1, len(items))
+        self.assertEqual("comment", items[0]["kind"])
+
+    def test_messages_carry_turn_spec_version(self):
+        pass  # covered via workspace integration below
+
+
+class TurnVersionTests(unittest.IsolatedAsyncioTestCase):
+    async def test_turn_started_before_edit_attributes_to_old_version(self):
+        workspace_holder = {}
+
+        class EditingAgent(DemoAgent):
+            async def run_role(self, role_id, prompt, *, timeout_seconds, on_text=None):
+                if role_id == "coordinator-planner":
+                    workspace_holder["ws"].edit_spec(SPEC + "\nextra\n")
+                return await super().run_role(role_id, prompt,
+                                              timeout_seconds=timeout_seconds, on_text=on_text)
+
+        workspace = Workspace(EditingAgent(delay=0.02), title="t", markdown=SPEC,
+                              source={}, turn_timeout_seconds=5)
+        workspace_holder["ws"] = workspace
+        workspace.start()
+        await workspace.wait_idle()
+        coordinator_msgs = [m for m in workspace.messages if m.author == "coordinator-planner"]
+        versions = {m.spec_version for m in coordinator_msgs}
+        self.assertIn(1, versions, "initial turn output must be attributed to v1")
+        self.assertIn(2, versions, "post-edit reassessment must be attributed to v2")
+        await workspace.close()
