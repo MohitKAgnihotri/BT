@@ -113,6 +113,11 @@ def semantic_errors(roles: list[dict], squad: dict, workflow: dict, task_bundle:
     close_out = {s["id"] for s in stages if s.get("type") == "close_out"}
     if not close_out or not close_out.issubset(terminals):
         errors.append("CFG-007 workflow must terminate in a close_out stage")
+    can_reach_close_out = set(close_out)
+    for close_id in close_out:
+        can_reach_close_out.update(ancestors(close_id, stage_map))
+    if can_reach_close_out != set(stage_ids):
+        errors.append("CFG-007 every workflow stage must lead to close_out")
 
     for stage in stages:
         for item in stage.get("required_inputs", []):
