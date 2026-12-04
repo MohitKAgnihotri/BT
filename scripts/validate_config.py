@@ -163,6 +163,9 @@ def main() -> int:
         (task_bundle["task"], SCHEMAS / "core-v1.schema.json", ROOT / "examples" / "technical-design-review.json"),
     ]
     errors: list[str] = []
+    role_schema = load(SCHEMAS / "role-v1.schema.json")
+    for index, role in enumerate(roles):
+        errors.extend(\n            f"SCHEMA roles.json[{index}] {list(error.absolute_path)}: {error.message}"\n            for error in Draft202012Validator(role_schema, format_checker=FormatChecker()).iter_errors(role)\n        )
     # Core Task is a $defs fragment, not a standalone schema.
     core = load(SCHEMAS / "core-v1.schema.json")
     checks[-1] = (task_bundle["task"], {"$schema": core["$schema"], "$ref": "#/$defs/Task", "$defs": core["$defs"]}, ROOT / "examples" / "technical-design-review.json")
