@@ -13,6 +13,10 @@ from acp.schema import (
     RequestPermissionResponse,
     TextContentBlock,
 )
+from pydantic import ValidationError
+
+
+_INITIALIZATION_TIMEOUT_SECONDS = 30
 
 
 class CopilotError(Exception):
@@ -40,26 +44,38 @@ class CopilotAcpClient(Client):
         self._exit_stack.callback(self._working_directory.cleanup)
         initialized = False
         try:
-            self._connection, self._process = await self._exit_stack.enter_async_context(
-                spawn_agent_process(
-                    self,
-                    "copilot",
-                    "--acp",
-                    "--available-tools",
-                    "--no-custom-instructions",
-                    cwd=self._working_directory.name,
-                )
-            )
-            await self._connection.initialize(
-                protocol_version=PROTOCOL_VERSION,
-                client_info=Implementation(name="BT local MVP", version="0.1.0"),
-                client_capabilities=ClientCapabilities(
-                    _meta={"github.com/copilot": {"interactive": False}}
+            self._connection, self._process = await asyncio.wait_for(
+                self._exit_stack.enter_async_context(
+                    spawn_agent_process(
+                        self,
+                        "copilot",
+                        "--acp",
+                        "--available-tools",
+                        "--no-custom-instructions",
+                        cwd=self._working_directory.name,
+                    )
                 ),
+                timeout=_INITIALIZATION_TIMEOUT_SECONDS,
+            )
+            await asyncio.wait_for(
+                self._connection.initialize(
+                    protocol_version=PROTOCOL_VERSION,
+                    client_info=Implementation(name="BT local MVP", version="0.1.0"),
+                    client_capabilities=ClientCapabilities(
+                        _meta={"github.com/copilot": {"interactive": False}}
+                    ),
+                ),
+                timeout=_INITIALIZATION_TIMEOUT_SECONDS,
             )
             initialized = True
-        except (OSError, RequestError, asyncio.TimeoutError) as exc:
-            raise CopilotError("Copilot CLI could not start or initialize") from exc
+        except asyncio.TimeoutError as exc:
+            raise CopilotError("Copilot CLI initialization timed out") from exc
+        except ValidationError as exc:
+            raise CopilotError("Copilot CLI returned an invalid ACP initialization response") from exc
+        except (OSError, RequestError) as exc:
+            raise CopilotError(
+                "Copilot CLI initialization failed; verify installation and existing authentication"
+            ) from exc
         finally:
             if not initialized:
                 await self._close()
@@ -128,5 +144,9 @@ class CopilotAcpClient(Client):
             return await asyncio.wait_for(run_prompt(), timeout=timeout_seconds)
         except asyncio.TimeoutError as exc:
             raise CopilotError(f"Copilot role {role_id} timed out") from exc
+        except ValidationError as exc:
+            raise CopilotError(f"Copilot role {role_id} returned an invalid ACP response") from exc
         except (OSError, RequestError) as exc:
-            raise CopilotError(f"Copilot role {role_id} failed") from exc
+            raise CopilotError(
+                f"Copilot role {role_id} failed; verify Copilot CLI availability and authentication"
+            ) from exc

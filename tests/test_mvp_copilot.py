@@ -4,10 +4,12 @@ import os
 from pathlib import Path
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
 from bt_mvp.copilot import CopilotAcpClient, CopilotError
+from pydantic import TypeAdapter, ValidationError
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -116,12 +118,51 @@ class CopilotAcpClientTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(CopilotError, "timed out"):
             await self.run_role(timeout_seconds=0.1)
 
+    async def test_initialization_timeout_is_reported(self):
+        self.set_mode("initialize_slow")
+
+        async def open_client():
+            async with CopilotAcpClient():
+                pass
+
+        with patch("bt_mvp.copilot._INITIALIZATION_TIMEOUT_SECONDS", 0.05, create=True):
+            with self.assertRaisesRegex(CopilotError, "initialization timed out"):
+                await open_client()
+
+    async def test_invalid_acp_response_is_sanitized(self):
+        try:
+            TypeAdapter(int).validate_python("private protocol value")
+        except ValidationError as error:
+            invalid_response = error
+        else:
+            self.fail("expected pydantic to reject the invalid response")
+
+        class InvalidResponseConnection:
+            async def new_session(self, **kwargs):
+                return SimpleNamespace(session_id="test-session")
+
+            async def prompt(self, **kwargs):
+                raise invalid_response
+
+        client = CopilotAcpClient()
+        client._connection = InvalidResponseConnection()
+        client._working_directory = tempfile.TemporaryDirectory()
+        try:
+            with self.assertRaisesRegex(CopilotError, "invalid ACP response") as raised:
+                await client.run_role("test-role", "prompt", timeout_seconds=1)
+        finally:
+            client._working_directory.cleanup()
+
+        self.assertNotIn("private protocol value", str(raised.exception))
+
     async def test_copilot_process_or_auth_failure_is_reported(self):
         for mode in ("process_failure", "auth_failure"):
             with self.subTest(mode=mode):
                 self.set_mode(mode)
-                with self.assertRaises(CopilotError):
+                with self.assertRaises(CopilotError) as raised:
                     await self.run_role(prompt="private page text")
+                if mode == "auth_failure":
+                    self.assertIn("verify installation and existing authentication", str(raised.exception))
 
 
 if __name__ == "__main__":

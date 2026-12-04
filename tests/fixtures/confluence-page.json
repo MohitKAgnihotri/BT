@@ -8,8 +8,10 @@
     },
     "externalUrl": "https://example.atlassian.net/wiki/spaces/ENG/pages/12345/Design-review",
     "body": {
+      "format": "md",
       "value": "# Design review\n\nA sample page body.",
-      "lossyConversion": false
+      "lossyConversion": false,
+      "lostFeatures": []
     },
     "metadata": {
       "author": {

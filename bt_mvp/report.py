@@ -1,4 +1,5 @@
 from bt_mvp.workflow import ReviewResult
+import re
 
 
 def _escape_markdown(value: str) -> str:
@@ -6,6 +7,15 @@ def _escape_markdown(value: str) -> str:
     for character in "\\`*_{}[]<>()#+!|":
         value = value.replace(character, f"\\{character}")
     return value
+
+
+def _inert_output(text: str) -> str:
+    longest_backtick_run = max(
+        (len(match.group()) for match in re.finditer(r"`+", text)),
+        default=0,
+    )
+    fence = "`" * max(3, longest_backtick_run + 1)
+    return f"{fence}\n{text}\n{fence}"
 
 
 def render_report(result: ReviewResult) -> str:
@@ -34,7 +44,7 @@ def render_report(result: ReviewResult) -> str:
                 "",
                 f"### {_escape_markdown(role.role_id)} (version {_escape_markdown(role.role_version)})",
                 "",
-                role.output.text.strip(),
+                _inert_output(role.output.text.strip()),
             ]
         )
     lines.extend(
@@ -45,7 +55,7 @@ def render_report(result: ReviewResult) -> str:
             f"### {_escape_markdown(result.synthesis.role_id)} "
             f"(version {_escape_markdown(result.synthesis.role_version)})",
             "",
-            result.synthesis.output.text.strip(),
+            _inert_output(result.synthesis.output.text.strip()),
             "",
         ]
     )

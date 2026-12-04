@@ -49,6 +49,8 @@ class FakeAgent(Agent):
             raise SystemExit(17)
         if current_mode == "auth_failure":
             raise RuntimeError("Copilot authentication required")
+        if current_mode == "initialize_slow":
+            await asyncio.sleep(0.3)
         return InitializeResponse(protocol_version=PROTOCOL_VERSION)
 
     async def new_session(self, cwd, mcp_servers=None, **kwargs):

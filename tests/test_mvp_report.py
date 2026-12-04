@@ -56,6 +56,29 @@ class ReviewReportTests(unittest.TestCase):
             self.assertIn(expected, report)
         self.assertNotIn("Source body must not be copied", report)
 
+    def test_model_output_is_rendered_as_inert_text(self):
+        page = ConfluencePage(
+            source_url="https://example.atlassian.net/wiki/spaces/ENG/pages/123/Design",
+            page_id="123",
+            title="Technical design",
+            content_type="page",
+            version="7",
+            body_markdown="# Source",
+            lossy_conversion=False,
+            retrieved_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
+        )
+        malicious_output = (
+            "![remote](https://evil.example/image.png)\n"
+            "<script>fetch('https://evil.example')</script>\n"
+            "```\n"
+        )
+        role = RoleResult("architecture-specialist", "1.0", CopilotReply(malicious_output, "end_turn"))
+        synthesis = RoleResult("synthesizer", "1.0", CopilotReply("summary", "end_turn"))
+
+        report = render_report(ReviewResult(page, [role], synthesis))
+
+        self.assertIn(f"````\n{malicious_output.strip()}\n````", report)
+
 
 if __name__ == "__main__":
     unittest.main()

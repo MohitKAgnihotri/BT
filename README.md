@@ -116,7 +116,7 @@ BT remains a design proposal; this local Python prototype validates one workflow
 
 ### Prerequisites and installation
 
-- Python 3.12 or newer.
+- Python 3.10 or newer.
 - The `twg` CLI, authenticated for a Confluence account that can read the selected page.
 - GitHub Copilot CLI (`copilot`), already installed and authenticated under an account permitted to process the page.
 

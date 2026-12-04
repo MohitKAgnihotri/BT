@@ -24,10 +24,18 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--output", required=True, help="Local Markdown report path")
     args = parser.parse_args(argv)
 
+    output_path = Path(args.output)
+    if output_path.exists() or output_path.is_symlink():
+        print("The requested output already exists; it was not overwritten.")
+        return 1
+    if not output_path.parent.is_dir():
+        print("The requested output directory does not exist.")
+        return 1
+
     try:
         page = fetch_page(args.page_url)
-    except ConfluenceReadError:
-        print("Could not retrieve the Confluence page.")
+    except ConfluenceReadError as exc:
+        print(f"Confluence read failed: {exc}")
         return 1
 
     print(f"Source URL: {json.dumps(page.source_url, ensure_ascii=True)}")
@@ -52,17 +60,16 @@ def main(argv: list[str] | None = None) -> int:
         print("Transfer not confirmed; no Copilot session was started.")
         return 1
 
-    output_path = Path(args.output)
     try:
         result = asyncio.run(_review_page(page))
         report = render_report(result)
         with output_path.open("x", encoding="utf-8") as file:
             file.write(report)
-    except CopilotError:
-        print("Copilot review failed; no report was written.")
+    except CopilotError as exc:
+        print(f"Copilot review failed: {exc}")
         return 1
-    except WorkflowConfigurationError:
-        print("Review configuration is invalid; no report was written.")
+    except WorkflowConfigurationError as exc:
+        print(f"Review configuration is invalid: {exc}")
         return 1
     except FileExistsError:
         print("The requested output already exists; it was not overwritten.")

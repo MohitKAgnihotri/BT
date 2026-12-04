@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import AsyncMock, patch
 
-from bt_mvp.confluence import ConfluencePage
+from bt_mvp.confluence import ConfluencePage, ConfluenceReadError
 from bt_mvp.copilot import CopilotError, CopilotReply
 from bt_mvp.workflow import ReviewResult, RoleResult
 
@@ -73,11 +73,27 @@ class ReviewCliTests(unittest.TestCase):
     def tearDown(self):
         self.temporary_directory.cleanup()
 
-    def run_cli(self, page, *, response="y", interactive=True, review_error=None, copilot_error=None):
+    def run_cli(
+        self,
+        page,
+        *,
+        response="y",
+        interactive=True,
+        fetch_error=None,
+        review_error=None,
+        copilot_error=None,
+    ):
         from bt_mvp.__main__ import main
 
         events = []
         stdout = io.StringIO()
+
+        def fetch(_url):
+            events.append("fetch")
+            if fetch_error is not None:
+                raise fetch_error
+            return page
+
         async def review(_page, _copilot):
             events.append("review")
             if review_error is not None:
@@ -85,7 +101,7 @@ class ReviewCliTests(unittest.TestCase):
             return make_review(_page)
 
         with (
-            patch("bt_mvp.__main__.fetch_page", side_effect=lambda url: (events.append("fetch"), page)[1]),
+            patch("bt_mvp.__main__.fetch_page", side_effect=fetch),
             patch("bt_mvp.__main__.CopilotAcpClient", side_effect=lambda: FakeCopilot(events, copilot_error)),
             patch("bt_mvp.__main__.run_review", new=AsyncMock(side_effect=review)),
             patch("builtins.input", side_effect=lambda _prompt: (events.append("confirm"), response)[1]) as input_mock,
@@ -135,30 +151,44 @@ class ReviewCliTests(unittest.TestCase):
     def test_existing_output_is_not_overwritten(self):
         self.output_path.write_text("existing report", encoding="utf-8")
 
-        status, _, _, _ = self.run_cli(make_page())
+        status, events, _, _ = self.run_cli(make_page())
 
         self.assertNotEqual(0, status)
+        self.assertNotIn("copilot", events)
         self.assertEqual("existing report", self.output_path.read_text(encoding="utf-8"))
 
     def test_role_failure_does_not_write_success_report(self):
         status, _, stdout, _ = self.run_cli(
-            make_page(), review_error=CopilotError("private page detail must not be printed")
+            make_page(), review_error=CopilotError("Copilot role risk-reviewer timed out")
         )
 
         self.assertNotEqual(0, status)
         self.assertFalse(self.output_path.exists())
-        self.assertNotIn("private page detail", stdout)
+        self.assertIn("risk-reviewer timed out", stdout)
+
+    def test_confluence_read_errors_are_reported_without_starting_copilot(self):
+        status, events, stdout, _ = self.run_cli(
+            make_page(),
+            fetch_error=ConfluenceReadError("Confluence page Markdown conversion was lossy"),
+        )
+
+        self.assertNotEqual(0, status)
+        self.assertIn("Markdown conversion was lossy", stdout)
+        self.assertNotIn("copilot", events)
 
     def test_copilot_auth_failure_does_not_create_report(self):
         status, events, stdout, _ = self.run_cli(
-            make_page(), copilot_error=CopilotError("authentication token detail")
+            make_page(),
+            copilot_error=CopilotError(
+                "Copilot CLI initialization failed; verify installation and authentication"
+            ),
         )
 
         self.assertNotEqual(0, status)
         self.assertIn("copilot", events)
         self.assertNotIn("review", events)
         self.assertFalse(self.output_path.exists())
-        self.assertNotIn("authentication token detail", stdout)
+        self.assertIn("verify installation and authentication", stdout)
 
 
 if __name__ == "__main__":
