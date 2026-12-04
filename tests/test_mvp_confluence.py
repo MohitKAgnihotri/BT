@@ -29,6 +29,7 @@ class ConfluenceAdapterTests(unittest.TestCase):
 
         fetch_page(PAGE_URL, runner=runner)
 
+        output_file = calls[0][0][calls[0][0].index("--output-file") + 1]
         self.assertEqual(
             [
                 [
@@ -44,6 +45,9 @@ class ConfluenceAdapterTests(unittest.TestCase):
                     "-o",
                     "json",
                     "--include-metadata",
+                    "--body-only",
+                    "--output-file",
+                    output_file,
                 ],
                 {
                     "shell": False,
@@ -74,24 +78,38 @@ class ConfluenceAdapterTests(unittest.TestCase):
         self.assertNotIn("analytics", asdict(page))
 
     def test_fetch_page_reads_emitted_body_file(self):
-        payload = load_page_fixture()
-        payload["data"]["body"] = {
-            "format": "md",
-            "lossyConversion": False,
-            "lostFeatures": [],
-        }
+        output_files = []
 
-        with tempfile.TemporaryDirectory() as temp_dir:
-            body_path = Path(temp_dir) / "page.md"
+        def runner(args, **kwargs):
+            body_path = Path(args[args.index("--output-file") + 1])
+            output_files.append(body_path)
             body_path.write_bytes("# From output file\r\n".encode("utf-8"))
+            payload = load_page_fixture()
+            payload["data"]["body"].pop("value")
             payload["data"]["body"]["outputFile"] = str(body_path)
+            return subprocess.CompletedProcess(args, 0, json.dumps(payload), "")
+
+        page = fetch_page(PAGE_URL, runner=runner)
+
+        self.assertEqual("# From output file\r\n", page.body_markdown)
+        self.assertEqual(1, len(output_files))
+        self.assertFalse(output_files[0].exists())
+
+    def test_fetch_page_does_not_read_an_unrequested_body_file(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            unrequested_path = Path(temp_dir) / "page.md"
+            unrequested_path.write_text("# Unrequested content", encoding="utf-8")
+            payload = load_page_fixture()
+            payload["data"]["body"].pop("value")
+            payload["data"]["body"]["outputFile"] = str(unrequested_path)
 
             def runner(args, **kwargs):
                 return subprocess.CompletedProcess(args, 0, json.dumps(payload), "")
 
-            page = fetch_page(PAGE_URL, runner=runner)
+            with self.assertRaises(ConfluenceReadError):
+                fetch_page(PAGE_URL, runner=runner)
 
-        self.assertEqual("# From output file\r\n", page.body_markdown)
+            self.assertTrue(unrequested_path.exists())
 
     def test_fetch_page_reads_the_version_from_metadata(self):
         payload = load_page_fixture()
@@ -186,19 +204,22 @@ class ConfluenceAdapterTests(unittest.TestCase):
                     fetch_page(PAGE_URL, runner=runner)
 
     def test_fetch_page_wraps_invalid_utf8_in_body_file(self):
-        payload = load_page_fixture()
-        body = payload["data"]["body"]
-        body.pop("value")
-        with tempfile.TemporaryDirectory() as temp_dir:
-            body_path = Path(temp_dir) / "page.md"
+        output_files = []
+
+        def runner(args, **kwargs):
+            body_path = Path(args[args.index("--output-file") + 1])
+            output_files.append(body_path)
             body_path.write_bytes(b"\xff")
-            body["outputFile"] = str(body_path)
+            payload = load_page_fixture()
+            payload["data"]["body"].pop("value")
+            payload["data"]["body"]["outputFile"] = str(body_path)
+            return subprocess.CompletedProcess(args, 0, json.dumps(payload), "")
 
-            def runner(args, **kwargs):
-                return subprocess.CompletedProcess(args, 0, json.dumps(payload), "")
+        with self.assertRaises(ConfluenceReadError):
+            fetch_page(PAGE_URL, runner=runner)
 
-            with self.assertRaises(ConfluenceReadError):
-                fetch_page(PAGE_URL, runner=runner)
+        self.assertEqual(1, len(output_files))
+        self.assertFalse(output_files[0].exists())
 
     def test_fetch_page_rejects_command_error_malformed_empty_or_lossy_result(self):
         cases = (
