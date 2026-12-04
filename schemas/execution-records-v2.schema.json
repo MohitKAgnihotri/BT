@@ -1,0 +1,624 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://bt.example/schemas/execution-records-v2.schema.json",
+  "title": "BT execution records v2",
+  "description": "Versioned run-scoped execution contracts. V1 records remain readable under their original schemas and are not rewritten in place.",
+  "$defs": {
+    "Id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$"
+    },
+    "Timestamp": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "Identity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "workspace_id",
+        "entity_type",
+        "local_id"
+      ],
+      "properties": {
+        "workspace_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "entity_type": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*$"
+        },
+        "local_id": {
+          "$ref": "#/$defs/Id"
+        }
+      }
+    },
+    "Reference": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "identity"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "task",
+            "task_iteration",
+            "workflow_run",
+            "stage_run",
+            "assignment",
+            "participant_binding",
+            "invocation",
+            "attempt",
+            "message",
+            "handoff",
+            "finding",
+            "evidence",
+            "artifact",
+            "decision",
+            "tool_request",
+            "tool_result",
+            "workflow_event",
+            "external",
+            "agent_run"
+          ]
+        },
+        "identity": {
+          "$ref": "#/$defs/Identity"
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "uri": {
+          "type": "string",
+          "format": "uri"
+        }
+      }
+    },
+    "AssignmentV2": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "identity",
+        "task_ref",
+        "workflow_run_ref",
+        "stage_run_ref",
+        "role_slot_id",
+        "role_ref",
+        "question",
+        "status",
+        "depends_on"
+      ],
+      "properties": {
+        "identity": {
+          "$ref": "#/$defs/Identity"
+        },
+        "task_ref": {
+          "$ref": "#/$defs/Reference"
+        },
+        "workflow_run_ref": {
+          "$ref": "#/$defs/Reference"
+        },
+        "stage_run_ref": {
+          "$ref": "#/$defs/Reference"
+        },
+        "role_slot_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "role_ref": {
+          "$ref": "#/$defs/Reference"
+        },
+        "question": {
+          "type": "string",
+          "minLength": 1
+        },
+        "status": {
+          "enum": [
+            "pending",
+            "ready",
+            "running",
+            "completed",
+            "partial",
+            "blocked",
+            "failed",
+            "cancelled"
+          ]
+        },
+        "depends_on": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/Reference"
+          }
+        },
+        "input_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Reference"
+          }
+        },
+        "permitted_capabilities": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string"
+          }
+        },
+        "created_at": {
+          "$ref": "#/$defs/Timestamp"
+        }
+      }
+    },
+    "StageRunV1": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "identity",
+        "workflow_run_ref",
+        "stage_definition_ref",
+        "status",
+        "required",
+        "skip_policy",
+        "created_at"
+      ],
+      "properties": {
+        "identity": {
+          "$ref": "#/$defs/Identity"
+        },
+        "workflow_run_ref": {
+          "$ref": "#/$defs/Reference"
+        },
+        "stage_definition_ref": {
+          "$ref": "#/$defs/Reference"
+        },
+        "status": {
+          "enum": [
+            "pending",
+            "ready",
+            "running",
+            "completed",
+            "partial",
+            "blocked",
+            "failed",
+            "cancelled",
+            "skipped"
+          ]
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "skip_policy": {
+          "enum": [
+            "never",
+            "optional_only",
+            "explicit_waiver"
+          ]
+        },
+        "waiver_ref": {
+          "$ref": "#/$defs/Reference"
+        },
+        "skip_reason": {
+          "type": "string",
+          "minLength": 1
+        },
+        "created_at": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "completed_at": {
+          "$ref": "#/$defs/Timestamp"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "skipped"
+              }
+            },
+            "required": [
+              "status"
+            ]
+          },
+          "then": {
+            "required": [
+              "waiver_ref",
+              "skip_reason"
+            ],
+            "properties": {
+              "skip_policy": {
+                "const": "explicit_waiver"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "InvocationV2": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "identity",
+        "workflow_run_ref",
+        "stage_run_ref",
+        "assignment_ref",
+        "participant_binding_ref",
+        "context_snapshot_ref",
+        "input_refs",
+        "output_contract_ref",
+        "deadline",
+        "budget",
+        "status",
+        "created_at"
+      ],
+      "properties": {
+        "identity": {
+          "$ref": "#/$defs/Identity"
+        },
+        "workflow_run_ref": {
+          "$ref": "#/$defs/Reference"
+        },
+        "stage_run_ref": {
+          "$ref": "#/$defs/Reference"
+        },
+        "assignment_ref": {
+          "$ref": "#/$defs/Reference"
+        },
+        "participant_binding_ref": {
+          "$ref": "#/$defs/Reference"
+        },
+        "context_snapshot_ref": {
+          "$ref": "#/$defs/Reference"
+        },
+        "input_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Reference"
+          }
+        },
+        "output_contract_ref": {
+          "$ref": "#/$defs/Reference"
+        },
+        "deadline": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "budget": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "max_attempts",
+            "max_duration_seconds"
+          ],
+          "properties": {
+            "max_attempts": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10
+            },
+            "max_duration_seconds": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "max_tool_calls": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "max_cost": {
+              "type": "number",
+              "minimum": 0
+            }
+          }
+        },
+        "status": {
+          "enum": [
+            "created",
+            "dispatched",
+            "running",
+            "succeeded",
+            "partial",
+            "blocked",
+            "failed",
+            "cancelled",
+            "timed_out",
+            "unknown"
+          ]
+        },
+        "created_at": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "completed_at": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "output_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Reference"
+          }
+        }
+      }
+    },
+    "AttemptV1": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "identity",
+        "invocation_ref",
+        "ordinal",
+        "status",
+        "started_at",
+        "binding_ref",
+        "input_digest"
+      ],
+      "properties": {
+        "identity": {
+          "$ref": "#/$defs/Identity"
+        },
+        "invocation_ref": {
+          "$ref": "#/$defs/Reference"
+        },
+        "ordinal": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "status": {
+          "enum": [
+            "created",
+            "submitted",
+            "running",
+            "succeeded",
+            "partial",
+            "blocked",
+            "retryable_failure",
+            "terminal_failure",
+            "cancelled",
+            "timed_out",
+            "unknown"
+          ]
+        },
+        "started_at": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "completed_at": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "binding_ref": {
+          "$ref": "#/$defs/Reference"
+        },
+        "input_digest": {
+          "type": "string",
+          "pattern": "^[A-Fa-f0-9]{64}$"
+        },
+        "output_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Reference"
+          }
+        },
+        "runtime_observation": {
+          "type": "object"
+        },
+        "usage": {
+          "type": "object"
+        },
+        "diagnostic_ref": {
+          "$ref": "#/$defs/Reference"
+        }
+      }
+    },
+    "DecisionV2": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "identity",
+        "task_ref",
+        "task_iteration_ref",
+        "decision_owner",
+        "outcome",
+        "record_status",
+        "rationale",
+        "artifact_refs",
+        "recorded_at"
+      ],
+      "properties": {
+        "identity": {
+          "$ref": "#/$defs/Identity"
+        },
+        "task_ref": {
+          "$ref": "#/$defs/Reference"
+        },
+        "task_iteration_ref": {
+          "$ref": "#/$defs/Reference"
+        },
+        "decision_owner": {
+          "type": "string",
+          "minLength": 1
+        },
+        "outcome": {
+          "enum": [
+            "accept",
+            "reject",
+            "defer",
+            "request_changes"
+          ]
+        },
+        "record_status": {
+          "enum": [
+            "recorded",
+            "superseded",
+            "withdrawn"
+          ]
+        },
+        "rationale": {
+          "type": "string",
+          "minLength": 1
+        },
+        "artifact_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Reference"
+          }
+        },
+        "recorded_at": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "supersedes_ref": {
+          "$ref": "#/$defs/Reference"
+        }
+      }
+    },
+    "WorkflowEventV2": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "identity",
+        "entity_ref",
+        "event_type",
+        "actor",
+        "actor_type",
+        "occurred_at",
+        "recorded_at",
+        "correlation_id",
+        "causation_id",
+        "schema_version"
+      ],
+      "properties": {
+        "identity": {
+          "$ref": "#/$defs/Identity"
+        },
+        "entity_ref": {
+          "$ref": "#/$defs/Reference"
+        },
+        "event_type": {
+          "type": "string",
+          "minLength": 1
+        },
+        "actor": {
+          "type": "string",
+          "minLength": 1
+        },
+        "actor_type": {
+          "enum": [
+            "human",
+            "service",
+            "agent",
+            "runtime_adapter",
+            "system"
+          ]
+        },
+        "occurred_at": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "recorded_at": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "correlation_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "causation_id": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "schema_version": {
+          "const": "2.0"
+        },
+        "payload": {
+          "type": "object"
+        },
+        "workflow_run_ref": {
+          "$ref": "#/$defs/Reference"
+        }
+      }
+    },
+    "HandoffV1": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "identity",
+        "workflow_run_ref",
+        "sender_ref",
+        "recipient_ref",
+        "purpose",
+        "status",
+        "created_at"
+      ],
+      "properties": {
+        "identity": {
+          "$ref": "#/$defs/Identity"
+        },
+        "workflow_run_ref": {
+          "$ref": "#/$defs/Reference"
+        },
+        "sender_ref": {
+          "$ref": "#/$defs/Reference"
+        },
+        "recipient_ref": {
+          "$ref": "#/$defs/Reference"
+        },
+        "purpose": {
+          "type": "string",
+          "minLength": 1
+        },
+        "status": {
+          "enum": [
+            "prepared",
+            "submitted",
+            "delivered",
+            "acknowledged",
+            "declined",
+            "expired",
+            "failed",
+            "unknown"
+          ]
+        },
+        "delivery_receipt_ref": {
+          "$ref": "#/$defs/Reference"
+        },
+        "created_at": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "delivered_at": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "acknowledged_at": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "expires_at": {
+          "$ref": "#/$defs/Timestamp"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "enum": [
+                  "delivered",
+                  "acknowledged"
+                ]
+              }
+            },
+            "required": [
+              "status"
+            ]
+          },
+          "then": {
+            "required": [
+              "delivery_receipt_ref",
+              "delivered_at"
+            ]
+          }
+        }
+      ]
+    }
+  }
+}
