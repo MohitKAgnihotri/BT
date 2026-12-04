@@ -314,3 +314,20 @@ class PersistHardeningTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(queue.empty(), "subscriber must not see events whose persist failed")
         await workspace.close()
         os.rmdir(path)
+
+class DemoFidelityTests(unittest.IsolatedAsyncioTestCase):
+    async def test_debate_and_synthesis_modes_emit_expected_kinds(self):
+        workspace = make_workspace()
+        workspace.start()
+        await workspace.wait_idle()
+        workspace.start_debate_round()
+        await workspace.wait_idle()
+        kinds = {m.kind for m in workspace.messages}
+        self.assertIn("challenge", kinds)
+        self.assertIn("agreement", kinds)
+        workspace.request_synthesis()
+        await workspace.wait_idle()
+        summaries = [m for m in workspace.messages if m.kind == "summary"]
+        self.assertTrue(summaries)
+        self.assertEqual("synthesizer", summaries[0].author)
+        await workspace.close()
