@@ -31,7 +31,7 @@ Plan: [docs/milestone-4-plan.md](milestone-4-plan.md) · Parent: [#14](https://g
 | Work item | GitHub issue | Outcome |
 |---|---|---|
 | M4-01 Execution identities and lifecycle vocabulary | [#16](https://github.com/MohitKAgnihotri/BT/issues/16) | Consistent entity glossary, ownership and lifecycle map |
-| M4-02 Participant bindings and runtime adapter | [#17](https://github.com/MohitKAgnihotri/BT/issues/17) | Per-run binding and provider-neutral adapter boundary |
+| M4-02 Participant bindings and runtime adapter | [#17](https://github.com/MohitKAgnihotri/BT/issues/17) | Common adapter contract with GitHub Copilot and OpenAI Codex compatibility profiles |
 | M4-03 Invocation, attempt and cancellation | [#18](https://github.com/MohitKAgnihotri/BT/issues/18) | Retry, timeout, cancellation, idempotency and late-result rules |
 | M4-04 Typed messaging and handoffs | [#19](https://github.com/MohitKAgnihotri/BT/issues/19) | Versioned messages, durable handoffs and correlation |
 | M4-05 Context assembly and provenance | [#20](https://github.com/MohitKAgnihotri/BT/issues/20) | ACL enforcement, immutable snapshots and reviewer isolation |
