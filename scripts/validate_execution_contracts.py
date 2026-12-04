@@ -16,6 +16,20 @@ def load_schema() -> dict[str, Any]:
     return schema
 
 
+def map_v1_decision_status(status: str) -> dict[str, Any]:
+    """Read-only compatibility interpretation; never mutate the source v1 record."""
+    mapping = {
+        "proposed": {"record_status": "pending"},
+        "accepted": {"record_status": "recorded", "outcome": "accept"},
+        "rejected": {"record_status": "recorded", "outcome": "reject"},
+        "deferred": {"record_status": "recorded", "outcome": "defer"},
+        "needs_more_work": {"record_status": "recorded", "outcome": "request_changes"},
+    }
+    if status not in mapping:
+        raise ValueError(f"unsupported v1 decision status: {status}")
+    return dict(mapping[status])
+
+
 def validate_record(record_type: str, record: dict[str, Any]) -> list[str]:
     schema = load_schema()
     if record_type not in schema["$defs"]:
