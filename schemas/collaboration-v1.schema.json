@@ -133,6 +133,14 @@
         },
         "review_group_id": {
           "$ref": "#/$defs/Id"
+        },
+        "role_ids": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/Id"
+          }
         }
       },
       "allOf": [
@@ -148,8 +156,17 @@
             ]
           },
           "then": {
-            "required": [
-              "principal_ids"
+            "anyOf": [
+              {
+                "required": [
+                  "principal_ids"
+                ]
+              },
+              {
+                "required": [
+                  "role_ids"
+                ]
+              }
             ]
           }
         },
@@ -568,7 +585,8 @@
         "issuer",
         "status",
         "waivable",
-        "effective_from"
+        "effective_from",
+        "version"
       ],
       "additionalProperties": false,
       "allOf": [
@@ -628,6 +646,28 @@
                 "enum": [
                   "deny",
                   "require"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "soft"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "properties": {
+              "enforcement_mode": {
+                "enum": [
+                  "warn",
+                  "advisory"
                 ]
               }
             }
@@ -953,14 +993,25 @@
           },
           "then": {
             "required": [
-              "authority_grant_ref",
-              "evidence_refs"
+              "authority_grant_ref"
             ],
-            "properties": {
-              "evidence_refs": {
-                "minItems": 1
+            "anyOf": [
+              {
+                "required": [
+                  "evidence_refs"
+                ],
+                "properties": {
+                  "evidence_refs": {
+                    "minItems": 1
+                  }
+                }
+              },
+              {
+                "required": [
+                  "verified_by_principal_id"
+                ]
               }
-            }
+            ]
           }
         }
       ]
