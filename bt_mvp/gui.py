@@ -470,7 +470,12 @@ async function postMessage(body, threadId) {
   if (!body) return;
   await fetch("/api/messages", {method: "POST", headers: H,
     body: JSON.stringify({body, thread_id: threadId || null})});
-  document.getElementById("composer-text").value = "";
+  if (threadId) {
+    const input = document.querySelector(`.replybox input[data-thread="${threadId}"]`);
+    if (input) input.value = "";
+  } else {
+    document.getElementById("composer-text").value = "";
+  }
 }
 document.getElementById("btn-post").onclick = () =>
   postMessage(document.getElementById("composer-text").value, null);
@@ -519,8 +524,6 @@ function applyEvent(ev) {
     const live = document.getElementById("live");
     if (ev.status === "thinking") live.classList.add("on");
   } else if (ev.type === "spec_updated") {
-    state.spec.version = ev.version;
-    state.spec.digest = ev.digest;
     fetch("/api/state").then(r => r.json()).then(s => { state = s; render(); });
   } else if (ev.type === "edit_resolved") {
     const m = state.messages.find(x => x.id === ev.message_id);
