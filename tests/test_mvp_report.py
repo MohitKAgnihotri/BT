@@ -1,0 +1,61 @@
+from datetime import datetime, timezone
+import unittest
+
+from bt_mvp.confluence import ConfluencePage
+from bt_mvp.copilot import CopilotReply
+from bt_mvp.report import render_report
+from bt_mvp.workflow import ReviewResult, RoleResult
+
+
+class ReviewReportTests(unittest.TestCase):
+    def test_report_contains_source_and_all_role_outputs(self):
+        page = ConfluencePage(
+            source_url="https://example.atlassian.net/wiki/spaces/ENG/pages/123/Design",
+            page_id="123",
+            title="Technical design",
+            content_type="page",
+            version="7",
+            body_markdown="# Source body must not be copied",
+            lossy_conversion=False,
+            retrieved_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
+        )
+        roles = [
+            RoleResult(
+                role_id,
+                "1.0",
+                CopilotReply(f"Finding from {role_id}", "end_turn"),
+            )
+            for role_id in (
+                "coordinator-planner",
+                "architecture-specialist",
+                "implementation-specialist",
+                "risk-reviewer",
+                "independent-critic",
+            )
+        ]
+        synthesis = RoleResult(
+            "synthesizer", "1.0", CopilotReply("Options and trade-offs", "end_turn")
+        )
+
+        report = render_report(ReviewResult(page, roles, synthesis))
+
+        for expected in (
+            "Technical design",
+            page.source_url,
+            "123",
+            "page",
+            "7",
+            "2026-01-01T00:00:00+00:00",
+            *[role.role_id for role in roles],
+            *[role.output.text for role in roles],
+            "synthesizer",
+            "Options and trade-offs",
+            "No human decision was made",
+            "model-provided and unverified",
+        ):
+            self.assertIn(expected, report)
+        self.assertNotIn("Source body must not be copied", report)
+
+
+if __name__ == "__main__":
+    unittest.main()
