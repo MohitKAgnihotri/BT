@@ -131,7 +131,8 @@
         "role_id",
         "question",
         "status",
-        "permitted_capabilities"
+        "permitted_capabilities",
+        "role_version"
       ],
       "properties": {
         "id": {
