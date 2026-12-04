@@ -1,7 +1,7 @@
 # Collaboration and feedback requirements
 
 > Status: Proposed · Version: 0.1 · 2026-12-04  
- > Design companion: [Collaboration and feedback architecture](collaboration-feedback-design.md)  
+  > Design companion: [Collaboration and feedback architecture](collaboration-feedback-design.md)  
 > Contract decisions: [Authority and visibility](collaboration-feedback-authority-visibility.md)  
 > Executable contract: [Schema](../schemas/collaboration-v1.schema.json) · [Semantic validator](../scripts/validate_collaboration_contracts.py)
 
