@@ -6,7 +6,7 @@
 
 A role defines responsibility. A squad selects role slots. A workflow defines stage ordering. An execution binding resolves a role slot to a participant/runtime for one run. An invocation is one bounded request to that runtime. An attempt is one concrete execution try. These identities must not be conflated.
 
-## Execution binding
+Machine-readable starting contracts are provided in [invocation-v1.schema.json](../schemas/invocation-v1.schema.json), [message-v1.schema.json](../schemas/message-v1.schema.json), [tool-request-v1.schema.json](../schemas/tool-request-v1.schema.json) and [context-snapshot-v1.schema.json](../schemas/context-snapshot-v1.schema.json). These are proposed v1 shapes; semantic and runtime policy checks remain mandatory.\n\n## Execution binding
 
 A run records immutable bindings for each participant: role ID/version, slot ID, participant type, runtime adapter ID/version, provider/model identity where applicable, prompt/template digest, output schema version, tool capability set, timeout and resource budgets, and applicable policy version. Secrets and raw credentials are excluded. Provider-specific metadata is isolated in adapter metadata and redacted.
 
