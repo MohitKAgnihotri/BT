@@ -10,7 +10,7 @@ A workflow defines the order and conditions under which squad members receive wo
 
 A stage has:
 - stable ID and human-readable name;
-- one or more target squad member slots;
+- one or more target squad member slots; the reserved `decision-owner` target represents the task's human decision owner and is not a squad agent slot;
 - a stage type: planning, investigation, critique, synthesis, human review or validation;
 - input references and required upstream outputs;
 - dependency conditions;
