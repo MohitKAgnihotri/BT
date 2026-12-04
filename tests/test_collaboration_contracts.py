@@ -222,6 +222,13 @@ class CollaborationContractTests(unittest.TestCase):
         errors = validate_collaboration_graph({"AuthorityGrant": [grant]})
         self.assertTrue(any("invalid authority grant timestamp" in error for error in errors))
 
+    def test_lowercase_z_and_short_fractions_are_accepted(self):
+        from scripts.validate_collaboration_contracts import _parse_timestamp
+        self.assertIsNotNone(_parse_timestamp("2026-12-04T10:00:00z"))
+        self.assertIsNotNone(_parse_timestamp("2026-12-04T10:00:00.5Z"))
+        self.assertIsNotNone(_parse_timestamp("2026-12-04T10:00:00.52Z"))
+        self.assertIsNotNone(_parse_timestamp("2026-12-04T10:00:00.1234567Z"))
+
 
 if __name__ == "__main__":
     unittest.main()
