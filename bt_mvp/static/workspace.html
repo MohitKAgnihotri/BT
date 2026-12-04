@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BT collaborative spec workspace</title>
+  <link rel="stylesheet" href="/static/workspace.css">
+  <script type="module" src="/static/app.js"></script>
+</head>
+<body>
+  <header>
+    <h1 id="title">BT workspace</h1><span id="spec-version"></span>
+    <button id="edit-toggle">Edit spec</button>
+    <button id="history-toggle">Page history</button>
+    <button id="identity-toggle">Your name</button>
+    <button id="debate">Start debate round</button>
+    <button id="synthesize">Synthesize</button>
+    <button id="decision-toggle">Record decision</button>
+    <button id="publish-toggle" disabled>Publish</button>
+    <button id="report">Open report</button>
+  </header>
+  <p id="error" role="alert" hidden></p>
+  <section id="token-form" class="drawer" hidden>
+    <form><label>Workspace token <input id="token" type="password" autocomplete="off"></label>
+      <button>Connect</button></form>
+  </section>
+  <section id="identity-form" class="drawer" hidden>
+    <form><label>Display name <input id="display-name" maxlength="80" required></label>
+      <button>Save name</button><button type="button" data-close="identity-form">Close</button></form>
+    <p>Names identify local participants, not authenticated accounts.</p>
+  </section>
+  <section id="decision-form" class="drawer" hidden>
+    <form><label>Outcome <select id="decision-outcome"><option value="accept">Accept</option>
+      <option value="reject">Reject</option><option value="request_changes">Request changes</option>
+      <option value="defer">Defer</option></select></label>
+      <label>Rationale <textarea id="rationale" maxlength="4000"></textarea></label>
+      <button>Record outcome</button><button type="button" data-close="decision-form">Close</button></form>
+  </section>
+  <section id="history" class="drawer" hidden></section>
+  <section id="publish" class="drawer" hidden></section>
+  <main>
+    <section id="page-pane" aria-label="Spec page">
+      <div id="edit-pane" hidden>
+        <label for="spec-editor">Markdown source</label>
+        <textarea id="spec-editor" maxlength="40000"></textarea>
+        <label>Version note <input id="version-note" maxlength="4000"></label>
+        <button id="save-spec">Save version</button><button id="cancel-edit">Cancel edit</button>
+      </div>
+      <article id="document"></article>
+      <button id="selection-comment" hidden>Comment on selection</button>
+    </section>
+    <aside aria-label="Comments">
+      <div id="participants"></div>
+      <nav id="filters" aria-label="Comment filters"></nav>
+      <div id="review-activity" aria-live="polite"></div>
+      <div id="threads"></div>
+      <form id="composer"><blockquote id="selected-quote" hidden></blockquote>
+        <label>Comment <textarea id="comment-body" required maxlength="4000"></textarea></label>
+        <button>Post comment</button><button id="clear-anchor" type="button" hidden>Clear selection</button>
+      </form>
+    </aside>
+  </main>
+</body>
+</html>

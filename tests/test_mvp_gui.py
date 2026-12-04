@@ -39,14 +39,16 @@ class GuiApiTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_spec_edit_and_decision_endpoints(self):
         client, workspace = await make_client(self)
-        edit = await client.put("/api/spec", json={"markdown": SPEC + "\nmore\n", "note": "n"},
+        edit = await client.put("/api/spec", json={"markdown": SPEC + "\nmore\n", "note": "n",
+                                                  "expected_version": 1},
                                 headers={"x-bt-workspace": "1"})
         self.assertEqual(200, edit.status)
         self.assertEqual(2, workspace.spec.version)
         bad = await client.post("/api/decision", json={"outcome": "bogus"},
                                 headers={"x-bt-workspace": "1"})
         self.assertEqual(400, bad.status)
-        good = await client.post("/api/decision", json={"outcome": "defer", "rationale": "later"},
+        good = await client.post("/api/decision", json={"outcome": "defer", "rationale": "later",
+                                                       "expected_version": 2},
                                  headers={"x-bt-workspace": "1"})
         self.assertEqual(200, good.status)
         self.assertEqual("defer", workspace.decision.outcome)
@@ -60,6 +62,28 @@ class GuiApiTests(unittest.IsolatedAsyncioTestCase):
     async def test_empty_spec_rejected(self):
         with self.assertRaises(ValueError):
             create_workspace("x" * 40001, title="t", source={}, copilot=DemoAgent())
+
+    async def test_api_rejects_non_object_and_stale_mutations(self):
+        client, workspace = await make_client(self)
+        headers = {"x-bt-workspace": "1"}
+        invalid = await client.post("/api/messages", json=[], headers=headers)
+        self.assertEqual(400, invalid.status)
+        missing = await client.put("/api/spec", json={"markdown": SPEC}, headers=headers)
+        self.assertEqual(400, missing.status)
+        stale = await client.put("/api/spec", json={"markdown": SPEC, "expected_version": 0},
+                                 headers=headers)
+        self.assertEqual(409, stale.status)
+
+    async def test_history_and_safe_static_delivery(self):
+        client, workspace = await make_client(self)
+        response = await client.get("/api/history/compare?from=1&to=1",
+                                    headers={"x-bt-workspace": "1"})
+        self.assertEqual(200, response.status)
+        self.assertEqual("equal", (await response.json())["diff"][0]["op"])
+        asset = await client.get("/static/app.js")
+        self.assertEqual(200, asset.status)
+        denied = await client.get("/static/workspace.py")
+        self.assertEqual(404, denied.status)
 
 
 if __name__ == "__main__":
