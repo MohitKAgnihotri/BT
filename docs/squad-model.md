@@ -38,7 +38,7 @@ A squad definition contains:
 - named member slots, each referencing a role definition and pinned role version;
 - whether each slot is required, optional or conditionally activated;
 - multiplicity (minimum and maximum number of participants in a slot);
-- a workflow reference and squad-level execution defaults;
+- a workflow reference containing the workflow ID, exact version and bundle-relative path, plus squad-level execution defaults;
 - governance requirements such as independent review and human decision ownership.
 
 A squad definition describes the intended collaboration, not a deployment topology. A member slot may be fulfilled by an agent, a human, or an explicitly supported hybrid participant. The initial pilot should use agent participants and a human decision owner.
@@ -65,6 +65,8 @@ This separation prevents provider-specific fields from contaminating the domain 
 ## Versioning
 
 Squad, role and workflow definitions are independently versioned. A run pins exact versions and records any resolved runtime bindings. Updating a definition creates a new version; it must not retroactively alter an existing run.
+
+The local `workflow_ref` is an object with `id`, `version` and `path`. Configuration validation resolves `path` only inside the configuration bundle and requires the resolved definition to match the declared ID and exact version. A participant slot's `min_participants` cannot exceed `max_participants`; this cross-field comparison is enforced by deterministic semantic validation because Draft 2020-12 JSON Schema cannot compare the two values.
 
 ## Initial technical design review squad
 

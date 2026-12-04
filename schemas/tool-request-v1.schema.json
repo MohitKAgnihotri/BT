@@ -13,6 +13,8 @@
     "action",
     "target",
     "arguments_digest",
+    "scope",
+    "policy_version",
     "requested_at"
   ],
   "properties": {
@@ -53,7 +55,8 @@
       "pattern": "^[A-Fa-f0-9]{64}$"
     },
     "approval_ref": {
-      "type": "string"
+      "type": "string",
+      "minLength": 1
     },
     "idempotency_key": {
       "type": "string"
@@ -70,13 +73,142 @@
       ]
     },
     "policy_version": {
-      "type": "string"
+      "type": "string",
+      "minLength": 1
+    },
+    "scope": {
+      "type": "string",
+      "minLength": 1
     },
     "result_ref": {
       "type": "string"
     },
     "metadata": {
       "type": "object"
+    }
+  },
+  "$defs": {
+    "ApprovalV1": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "principal_ref",
+        "capability",
+        "tool_id",
+        "action",
+        "arguments_digest",
+        "target",
+        "scope",
+        "policy_version",
+        "approved_by",
+        "issued_at",
+        "expires_at",
+        "single_use",
+        "status"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "principal_ref": {
+          "type": "string",
+          "minLength": 1
+        },
+        "capability": {
+          "type": "string",
+          "minLength": 1
+        },
+        "tool_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "action": {
+          "type": "string",
+          "minLength": 1
+        },
+        "arguments_digest": {
+          "type": "string",
+          "pattern": "^[A-Fa-f0-9]{64}$"
+        },
+        "target": {
+          "type": "string",
+          "minLength": 1
+        },
+        "scope": {
+          "type": "string",
+          "minLength": 1
+        },
+        "policy_version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "approved_by": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "principal_ref",
+            "actor_type"
+          ],
+          "properties": {
+            "principal_ref": {
+              "type": "string",
+              "minLength": 1
+            },
+            "actor_type": {
+              "const": "human"
+            }
+          }
+        },
+        "issued_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "expires_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "single_use": {
+          "const": true
+        },
+        "status": {
+          "enum": [
+            "approved",
+            "consumed",
+            "revoked",
+            "expired"
+          ]
+        },
+        "consumed_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "consumed_by_request_id": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "consumed"
+              }
+            },
+            "required": [
+              "status"
+            ]
+          },
+          "then": {
+            "required": [
+              "consumed_at",
+              "consumed_by_request_id"
+            ]
+          }
+        }
+      ]
     }
   }
 }

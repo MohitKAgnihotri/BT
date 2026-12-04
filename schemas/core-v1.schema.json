@@ -37,6 +37,9 @@
         "id": {
           "$ref": "#/$defs/Identifier"
         },
+        "workspace_id": {
+          "$ref": "#/$defs/Identifier"
+        },
         "uri": {
           "type": "string",
           "format": "uri"
@@ -45,13 +48,34 @@
           "type": "string",
           "maxLength": 128
         }
-      }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "external"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {},
+          "else": {
+            "required": [
+              "workspace_id"
+            ]
+          }
+        }
+      ]
     },
     "Task": {
       "type": "object",
       "additionalProperties": false,
       "required": [
         "id",
+        "workspace_id",
         "title",
         "objective",
         "owner",
@@ -127,6 +151,7 @@
       "additionalProperties": false,
       "required": [
         "id",
+        "workspace_id",
         "task_id",
         "role_id",
         "question",
@@ -136,6 +161,9 @@
       ],
       "properties": {
         "id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "workspace_id": {
           "$ref": "#/$defs/Identifier"
         },
         "task_id": {
@@ -230,6 +258,7 @@
       "additionalProperties": false,
       "required": [
         "id",
+        "workspace_id",
         "assignment_id",
         "statement",
         "classification",
@@ -239,6 +268,9 @@
       ],
       "properties": {
         "id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "workspace_id": {
           "$ref": "#/$defs/Identifier"
         },
         "assignment_id": {
@@ -311,12 +343,16 @@
       "additionalProperties": false,
       "required": [
         "id",
+        "workspace_id",
         "source_type",
         "captured_at",
         "provenance"
       ],
       "properties": {
         "id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "workspace_id": {
           "$ref": "#/$defs/Identifier"
         },
         "source_type": {
@@ -352,6 +388,7 @@
         },
         "provenance": {
           "type": "object",
+          "additionalProperties": false,
           "required": [
             "actor"
           ],
@@ -386,6 +423,7 @@
       "additionalProperties": false,
       "required": [
         "id",
+        "workspace_id",
         "artifact_type",
         "version",
         "producer",
@@ -394,6 +432,9 @@
       ],
       "properties": {
         "id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "workspace_id": {
           "$ref": "#/$defs/Identifier"
         },
         "artifact_type": {
@@ -433,6 +474,7 @@
       "additionalProperties": false,
       "required": [
         "id",
+        "workspace_id",
         "task_id",
         "owner",
         "status",
@@ -441,6 +483,9 @@
       ],
       "properties": {
         "id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "workspace_id": {
           "$ref": "#/$defs/Identifier"
         },
         "task_id": {
@@ -492,6 +537,7 @@
       "additionalProperties": false,
       "required": [
         "id",
+        "workspace_id",
         "task_id",
         "event_type",
         "actor",
@@ -500,6 +546,9 @@
       ],
       "properties": {
         "id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "workspace_id": {
           "$ref": "#/$defs/Identifier"
         },
         "task_id": {

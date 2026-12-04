@@ -124,6 +124,7 @@ class RuntimeSecurityServiceTests(unittest.TestCase):
         request = {"id":"req-1", "workflow_run_id":"run-1", "invocation_id":"inv-1",
             "principal_ref":"alice", "capability":"artifact.read", "tool_id":"repo", "action":"read",
             "target":"doc-1", "arguments_digest":canonical_digest(args),
+            "scope":"task-1", "policy_version":"policy/1",
             "requested_at":datetime.now(timezone.utc).isoformat()}
         result = gateway.execute("bad", request, args)
         self.assertEqual("denied", result["decision"])
@@ -140,6 +141,7 @@ class RuntimeSecurityServiceTests(unittest.TestCase):
         request = {"id":"req-2", "workflow_run_id":"run-1", "invocation_id":"inv-1",
             "principal_ref":"alice", "capability":"artifact.read", "tool_id":"repo", "action":"read",
             "target":"doc-1", "arguments_digest":canonical_digest(args),
+            "scope":"task-1", "policy_version":"policy/1",
             "requested_at":datetime.now(timezone.utc).isoformat()}
         result = gateway.execute("valid", request, args)
         self.assertEqual("action_revoked_before_result_delivery", result["reason"])
@@ -151,6 +153,7 @@ class RuntimeSecurityServiceTests(unittest.TestCase):
         request = {"id":"req-1", "workflow_run_id":"run-1", "invocation_id":"inv-1",
             "principal_ref":"alice", "capability":"artifact.read", "tool_id":"repo", "action":"read",
             "target":"doc-1", "arguments_digest":canonical_digest({"path":"a"}),
+            "scope":"task-1", "policy_version":"policy/1",
             "requested_at":datetime.now(timezone.utc).isoformat()}
         result = gateway.execute("valid", request, {"path":"tampered"})
         self.assertEqual("arguments_digest_mismatch", result["reason"])

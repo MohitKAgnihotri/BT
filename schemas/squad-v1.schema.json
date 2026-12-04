@@ -54,7 +54,8 @@
             "minLength": 1
           },
           "role_version": {
-            "type": "string"
+            "type": "string",
+            "pattern": "^[0-9]+\\.[0-9]+(\\.[0-9]+)?$"
           },
           "required": {
             "type": "boolean"
@@ -125,8 +126,27 @@
       }
     },
     "workflow_ref": {
-      "type": "string",
-      "minLength": 1
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "version",
+        "path"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{1,63}$"
+        },
+        "version": {
+          "type": "string",
+          "pattern": "^[0-9]+\\.[0-9]+(\\.[0-9]+)?$"
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
     },
     "execution_defaults": {
       "type": "object",

@@ -12,7 +12,7 @@ Machine-readable starting contracts are provided in [invocation-v1.schema.json](
 
 ## Execution binding
 
-A run records immutable bindings for each participant: role ID/version, slot ID, participant type, runtime adapter ID/version, provider/model identity where applicable, prompt/template digest, output schema version, tool capability set, timeout and resource budgets, and applicable policy version. Secrets and raw credentials are excluded. Provider-specific metadata is isolated in adapter metadata and redacted.
+A run records immutable bindings for each participant: role ID/version and digest, resolved squad slot, participant type, runtime adapter ID/version, provider/model identity where applicable, prompt/template digest, output schema version, tool capability set, timeout and resource budgets, and applicable policy version. Secrets and raw credentials are excluded. Provider-specific metadata is isolated in adapter metadata and redacted.
 
 Bindings are provenance, not authority: effective permissions are evaluated at call time by policy enforcement.
 
@@ -30,7 +30,7 @@ Context assembly enforces source authorization, workspace boundary, data classif
 
 ## Messaging and handoffs
 
-Agent-to-agent communication is not the system of record. Durable findings, evidence and artifacts are immutable typed records. A handoff references those records and declares recipient role/slot, purpose, required inputs, allowed visibility, deadline and correlation/causation IDs. Free-form messages may provide coordination context but cannot override policy, workflow state or structured outputs.
+Agent-to-agent communication is not the system of record. Durable findings, evidence and artifacts are immutable typed records. A handoff identifies the already-resolved recipient participant, references at least one required input, and includes a deadline. An acknowledgement is a durable record bound to that handoff and recipient; routing by role/slot is resolved before the handoff is persisted. Free-form messages may provide coordination context but cannot override policy, workflow state or structured outputs.
 
 Messages are versioned envelopes with message ID, run/stage/assignment references, sender/recipient identities, message type, timestamp, correlation ID, payload schema/version and references. Reject unknown message types and invalid payloads. Do not broadcast private first-pass findings to isolated reviewers.
 

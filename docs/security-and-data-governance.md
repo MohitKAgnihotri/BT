@@ -16,8 +16,10 @@ Treat the user, BT control plane/orchestrator, agent runtime, model/provider, to
 - Effective permissions are the intersection of workspace policy, task policy, role capability requirements, execution binding and resource-level access.
 - Roles declare abstract capability needs; they never contain credentials, access tokens, endpoints or granted permissions.
 - Tool calls are mediated by a gateway with a narrow allowlist, input validation, resource scoping, output limits and audit events.
-- Human approval binds to principal, exact action, canonical arguments/digest, target resource, scope, policy version, expiry and single-use/replay semantics. Any changed argument or expired approval requires a new approval.
+- Human approval binds to principal, exact action, canonical arguments/digest, target resource, scope, policy version, expiry and single-use/replay semantics. Any changed argument or expired approval requires a new approval. The optional request approval reference is valid only when trusted policy evaluation says approval is not required.
 - Agents cannot grant capabilities, approve their own actions, alter policy, or use a human decision as a substitute for tool authorization.
+
+The tool-request schema requires scope and policy version and defines the exact-action `ApprovalV1` record, bound to the principal, capability, tool, action, arguments digest, target, scope and policy version. Its deterministic validator checks those bindings, expiry and consumed state when trusted policy requires approval; request-supplied data cannot establish that approval is unnecessary. These contracts do not implement an authorization service or enable write-capable actions.
 
 ## Workspace and context isolation
 

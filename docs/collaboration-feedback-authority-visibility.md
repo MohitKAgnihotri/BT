@@ -11,7 +11,7 @@ Authority is an explicit, scoped capability grant—not a consequence of being h
 | Capability | Permitted operation | Default grantor |
 |---|---|---|
 | constraint.activate | Activate a proposed constraint | Workspace policy owner or delegated policy administrator |
-| constraint.waive | Issue a time- and scope-bound waiver | Workspace policy owner; delegation only by explicit policy |
+| constraint.waive | Issue a scope-bound waiver with optional expiry | Workspace policy owner; delegation only by explicit policy |
 | constraint.revoke | Revoke/supersede an active constraint | Constraint owner or policy administrator |
 | feedback.assign | Assign/change feedback recipient | Task owner or delegated reviewer |
 | feedback.disposition | Accept/reject/defer feedback | Feedback owner or designated reviewer |
@@ -26,7 +26,7 @@ Rules:
 4. An identity/policy service must verify the grantor's entitlement when a grant is created. A JSON record alone is not proof of that verification.
 5. Agents may create comments, questions, feedback and constraint proposals when permitted. They cannot grant authority, activate hard constraints, waive constraints, release blind reviews or accept final feedback resolution.
 6. Consequential decisions remain in the separate human-owned Decision domain.
-7. Activation, waiver and revocation are separate audited operations. Waivers are prohibited for non-waivable constraints and always bounded by exact scope and expiry.
+7. Activation, waiver and revocation are separate audited operations. Waivers are prohibited for non-waivable constraints and always bound to exact scope; expiry is optional and, when present, must be after creation and cannot outlive the constraint.
 8. Runtime authorization checks current grant status, expiry, grantor provenance, actor binding and resource scope at operation time. Offline validation does not authenticate principals or replace live authorization.
 
 ## 2. Visibility
@@ -54,10 +54,10 @@ Authorize every record and referenced target independently. A reference, notific
 ## 3. Feedback closure
 
 - `disposition` expresses accountable decision: open, accepted, rejected, deferred, needs_clarification or superseded.
-- `work_status` expresses progress: open, in_progress, blocked or closed.
+- `work_status` expresses progress: unacknowledged, acknowledged, in_progress, blocked or resolved.
 - Acknowledgements are separate immutable records: acknowledged, understood or accepted_for_action.
-- Closing feedback requires a linked accepted Resolution. An accepted resolution requires a `feedback.resolve` grant and evidence references.
-- Rejected/deferred feedback can be closed only with an accepted resolution and rationale; whether that satisfies a required workflow gate is determined by the pinned workflow policy.
+- Marking feedback resolved requires a linked accepted Resolution for that feedback. An accepted resolution requires a `feedback.resolve` grant and evidence references.
+- Rejected/deferred feedback can be resolved only with an accepted resolution and rationale; whether that satisfies a required workflow gate is determined by the pinned workflow policy.
 - An implementer may propose resolution; only the configured feedback owner/reviewer can accept it.
 
 ## 4. Scope and anchors

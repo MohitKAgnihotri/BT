@@ -26,11 +26,15 @@ Allowed exceptional transitions:
 
 A task is completed only after a human decision record exists and required close-out invariants pass. Rejecting or deferring a proposal is still a recorded decision; it is not an acceptance of the proposal.
 
+A `defer` decision leaves the task in `awaiting_review`; it cannot transition the task to `completed`. A later human action must accept or reject the proposal, request changes (creating a new iteration), or cancel the task.
+
 ### Workflow run
 
 `created → validating → running → paused|awaiting_review|succeeded|failed|cancelled`
 
 A run pins immutable task-input snapshot, squad/role/workflow/schema versions, execution bindings, policy versions and configuration digests. A run is never resumed against silently changed inputs; rebase creates a new iteration/run.
+
+Each `TaskIterationV2` has a positive iteration number, immutable input and scope snapshot references, and a creation timestamp. Iterations after the first require a predecessor reference to the immediately previous iteration and a non-empty delta; a workflow run's iteration must reference the same task as the run.
 
 ### Assignment and attempt
 
@@ -69,7 +73,7 @@ The v2 record shapes are defined in [execution-records-v2.schema.json](../schema
 `pending → ready → running → completed|partial|blocked|failed|cancelled|skipped`
 
 - `skipped` is not an ordinary success state. An optional stage may be skipped only when `required=false` and `skip_policy=optional_only`.
-- A required stage may be skipped only with a separate, unexpired, scope-bound waiver authorized by a human with waiver authority; record the waiver reference and reason. `skip_policy=never` forbids skipping.
+- A required stage may be skipped only with a separate `StageSkipWaiverV2` bound to the exact workflow run and stage run, authorized by a human, and unexpired at `waived_at`; record the waiver reference and matching reason. The waiver carries an authorization-decision reference, which the live policy boundary must authenticate and authorize. `skip_policy=never` forbids skipping.
 - A stage cannot be skipped if it has an unsatisfied required downstream dependency, unless the workflow explicitly models that dependency as optional or the same authorized waiver covers it.
 - Agents and runtime adapters cannot issue waivers or set stage state. The orchestrator validates the guard and records the transition event.
 - `completed` requires every required assignment to satisfy its output contract. `partial` requires an explicit partial-acceptance rule. `blocked` means a named external prerequisite remains. `failed` means the stage's bounded recovery policy is exhausted.
@@ -104,8 +108,10 @@ Attempt states:
 
 - `submitted` means the transport accepted the send request; it does not prove recipient delivery.
 - `delivered` means the recipient's durable inbox has committed the handoff and returned a receipt reference and delivery timestamp.
-- `acknowledged` means the recipient explicitly accepted responsibility; it requires the durable delivery receipt and acknowledgement timestamp.
+- `acknowledged` means the recipient explicitly accepted responsibility; `declined` records an explicit refusal. Both require the durable delivery receipt and a recipient-bound acknowledgement record with its response timestamp; accepted handoffs also retain `acknowledged_at`.
+- The handoff stores the resolved recipient participant, at least one input reference and an expiry deadline. An acknowledged handoff must refer to an `accepted` response; a declined handoff must refer to a `declined` response. In either case, the acknowledgement must identify that exact recipient participant.
 - `declined` is an explicit recipient response. `expired` is evaluated against the declared deadline. `unknown` is used when delivery cannot be reconciled.
+- An `expired` record includes `expired_at`, which cannot precede `expires_at`.
 - A handoff never changes assignment or workflow state by itself. The orchestrator performs any reassignment/transition after validating acknowledgement and policy.
 
 ### Parent aggregation guards

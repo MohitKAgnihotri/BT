@@ -155,6 +155,9 @@ def validate_collaboration_graph(records: dict[str, list[dict[str, Any]]],
             elif collection == "Annotation":
                 resolve(record["comment_ref"], "comment", owner, workspace)
                 resolve(record["target_ref"], {"artifact", "evidence", "finding", "decision", "task", "assignment"}, owner, workspace)
+                locator = record["locator"]
+                if locator["kind"] == "line_range" and locator["start"] > locator["end"]:
+                    errors.append(f"{owner}: line range start exceeds end")
             elif collection == "AuthorityGrant":
                 resolve(record["scope_ref"], {"task", "workflow_run", "assignment", "artifact", "workspace"}, owner, workspace)
                 if record.get("valid_until") and record["valid_until"] <= record["created_at"]:
@@ -191,14 +194,15 @@ def validate_collaboration_graph(records: dict[str, list[dict[str, Any]]],
                     errors.append(f"{owner}: constraint is non-waivable")
                 if constraint and constraint["scope_ref"] != record["scope_ref"]:
                     errors.append(f"{owner}: waiver scope differs from constraint scope")
-                expires = datetime.fromisoformat(record["expires_at"].replace("Z", "+00:00"))
                 created = datetime.fromisoformat(record["created_at"].replace("Z", "+00:00"))
-                if expires <= created:
-                    errors.append(f"{owner}: waiver expiry must be later than creation")
-                if constraint and constraint.get("effective_until"):
-                    constraint_end = datetime.fromisoformat(constraint["effective_until"].replace("Z", "+00:00"))
-                    if expires > constraint_end:
-                        errors.append(f"{owner}: waiver cannot outlive its constraint")
+                if record.get("expires_at"):
+                    expires = datetime.fromisoformat(record["expires_at"].replace("Z", "+00:00"))
+                    if expires <= created:
+                        errors.append(f"{owner}: waiver expiry must be later than creation")
+                    if constraint and constraint.get("effective_until"):
+                        constraint_end = datetime.fromisoformat(constraint["effective_until"].replace("Z", "+00:00"))
+                        if expires > constraint_end:
+                            errors.append(f"{owner}: waiver cannot outlive its constraint")
                 if record["issuer"]["actor_type"] == "agent":
                     errors.append(f"{owner}: agents cannot issue waivers")
             elif collection == "Feedback":
@@ -220,13 +224,16 @@ def validate_collaboration_graph(records: dict[str, list[dict[str, Any]]],
                         feedback_scope = {"kind": "feedback", "identity": record["identity"]}
                         require_grant(record.get("disposition_grant_ref"), "feedback.disposition",
                                       disposition_actor["principal_id"], feedback_scope, owner, workspace)
-                if record["work_status"] == "closed":
-                    resolution = resolve(record.get("resolution_ref"), "resolution", owner, workspace)
+                if record["work_status"] == "resolved":
+                    resolution_ref = record.get("resolution_ref")
+                    if not resolution_ref:
+                        errors.append(f"{owner}: resolved feedback requires a resolution_ref")
+                    resolution = resolve(resolution_ref, "resolution", owner, workspace)
                     expected_feedback_ref = {"kind": "feedback", "identity": record["identity"]}
                     if resolution and (resolution.get("status") != "accepted" or resolution.get("feedback_ref") != expected_feedback_ref):
-                        errors.append(f"{owner}: closed feedback requires its own accepted resolution")
+                        errors.append(f"{owner}: resolved feedback requires its own accepted resolution")
                     if record["disposition"] == "needs_clarification":
-                        errors.append(f"{owner}: needs_clarification feedback cannot be closed")
+                        errors.append(f"{owner}: needs_clarification feedback cannot be resolved")
             elif collection == "Acknowledgement":
                 subject = resolve(record["subject_ref"], {"comment", "feedback", "constraint", "handoff"}, owner, workspace)
                 if record["actor"]["actor_type"] == "agent":

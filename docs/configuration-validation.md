@@ -19,23 +19,24 @@ JSON Schema validates each document's shape. BT must additionally validate relat
 |---|---|
 | CFG-001 | IDs are unique within their declared namespace. |
 | CFG-002 | Every squad member's stable role ID and exact pinned version resolve to exactly one entry in the local role catalogue; network/fragment references are not followed. |
-| CFG-003 | Squad slot IDs are unique; min participants do not exceed max participants. |
+| CFG-003 | Squad slot IDs are unique; min participants do not exceed max participants. The cardinality comparison is semantic because standard JSON Schema cannot compare two instance values. |
 | CFG-004 | Required slots have min participants >= 1; optional slots may have min participants = 0. |
 | CFG-005 | Every workflow target resolves to a squad slot, except the reserved human decision-owner binding in human-review stages. |
-| CFG-006 | Every dependency references an existing stage; no self-dependency or cycle is allowed. |
+| CFG-006 | Every typed dependency references an existing stage; no duplicate, self-dependency or cycle is allowed. |
 | CFG-007 | All required stages are reachable from a dependency-free start stage and can reach a terminal/close-out stage. |
 | CFG-008 | Stage input references are produced by task context or an upstream stage; no unresolved required input is allowed. |
 | CFG-009 | A fan-in stage depends on the required fan-out/investigation stages it aggregates. |
 | CFG-010 | First-pass independent reviewers cannot receive other reviewers' first-pass findings. |
 | CFG-011 | Synthesis consumes validated findings and must retain source references, counter-evidence and dissent. |
 | CFG-012 | Human decision owner is required; no agent slot may satisfy that governance identity. |
-| CFG-013 | Required-stage failure blocks completion unless an authorized, reasoned waiver is recorded. |
+| CFG-013 | Required-stage failure blocks completion unless an authorized, reasoned waiver is recorded. Required stages cannot use optional-only skip policy or allow optional failure; explicit-waiver policy requires workflow waiver support. |
 | CFG-014 | Retry and timeout limits are finite and bounded; side-effecting operations require separate idempotency/approval controls. |
-| CFG-015 | A run pins exact squad, role, workflow and schema versions; mutable branch names are not sufficient provenance. |
+| CFG-015 | A run pins exact squad, role, workflow and schema versions; mutable branch names are not sufficient provenance. The squad workflow reference resolves by ID, version and bundle-relative path. |
+| CFG-016 | Dependency conditions are type-specific and satisfiable: output types must be produced by the prerequisite, and completed-member minima cannot exceed its configured participant capacity. |
 
 ## Reference example expectations
 
-The technical design review bundle should pass all three JSON Schemas, role-reference resolution, workflow target/dependency resolution, acyclic graph and stage input/output consistency, independent first-pass reviewer checks, and mandatory human decision/dissent-preservation checks.
+The technical design review bundle should pass all three JSON Schemas, role-reference resolution, exact workflow-reference resolution, workflow target/typed-dependency resolution, acyclic graph and stage input/output consistency, independent first-pass reviewer checks, explicit stage requiredness/skip behavior, exact human-checkpoint artifact/rationale, and mandatory human decision/dissent-preservation checks.
 
 ## Negative test cases
 
@@ -43,6 +44,9 @@ At minimum, add one failing fixture for each class:
 - missing role reference or mismatched role version;
 - duplicate squad slot or invalid cardinality;
 - unknown workflow target;
+- bare dependency ID, missing condition-specific value, unproduced output type or impossible completed-member minimum;
+- missing stage requiredness/skip policy, disabled required-stage success, or checkpoint without an exact artifact/version and rationale;
+- workflow reference whose ID/version does not match the bundle-local definition;
 - dependency cycle;
 - missing required stage input producer;
 - reviewer receives another reviewer's first-pass findings;

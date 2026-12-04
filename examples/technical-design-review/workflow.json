@@ -24,6 +24,8 @@
         "Required review assignments defined"
       ],
       "failure_policy": "block",
+      "required": true,
+      "skip_policy": "never",
       "max_attempts": 2,
       "timeout_seconds": 300
     },
@@ -38,7 +40,12 @@
       ],
       "execution_mode": "parallel",
       "depends_on": [
-        "plan"
+        {
+          "stage_id": "plan",
+          "condition": {
+            "type": "success"
+          }
+        }
       ],
       "required_inputs": [
         "design-material"
@@ -52,6 +59,8 @@
         "Each required reviewer submits validated findings"
       ],
       "failure_policy": "block",
+      "required": true,
+      "skip_policy": "never",
       "max_attempts": 2,
       "timeout_seconds": 900
     },
@@ -64,7 +73,13 @@
       ],
       "execution_mode": "sequential",
       "depends_on": [
-        "investigate"
+        {
+          "stage_id": "investigate",
+          "condition": {
+            "type": "completed_members_minimum",
+            "minimum_completed_members": 2
+          }
+        }
       ],
       "required_inputs": [
         "design-material"
@@ -76,6 +91,8 @@
         "Critic records challenges and evidence gaps"
       ],
       "failure_policy": "block",
+      "required": true,
+      "skip_policy": "never",
       "max_attempts": 2,
       "timeout_seconds": 600
     },
@@ -88,7 +105,13 @@
       ],
       "execution_mode": "sequential",
       "depends_on": [
-        "critic"
+        {
+          "stage_id": "critic",
+          "condition": {
+            "type": "output_type",
+            "output_type": "challenge-findings"
+          }
+        }
       ],
       "required_inputs": [
         "architecture-findings",
@@ -104,6 +127,8 @@
         "Dissent and uncertainty retained"
       ],
       "failure_policy": "block",
+      "required": true,
+      "skip_policy": "never",
       "max_attempts": 2,
       "timeout_seconds": 600
     },
@@ -116,7 +141,13 @@
       ],
       "execution_mode": "sequential",
       "depends_on": [
-        "synthesis"
+        {
+          "stage_id": "synthesis",
+          "condition": {
+            "type": "output_type",
+            "output_type": "review-synthesis"
+          }
+        }
       ],
       "required_inputs": [
         "review-synthesis"
@@ -128,9 +159,17 @@
         "Decision owner records an outcome and rationale"
       ],
       "failure_policy": "block",
+      "required": true,
+      "skip_policy": "never",
       "human_checkpoint": {
         "required": true,
         "decision_owner_required": true,
+        "artifact_ref": {
+          "kind": "artifact",
+          "id": "review-synthesis",
+          "version": "1.0"
+        },
+        "rationale_required": true,
         "allowed_outcomes": [
           "accept",
           "reject",
@@ -148,7 +187,12 @@
       ],
       "execution_mode": "sequential",
       "depends_on": [
-        "human-review"
+        {
+          "stage_id": "human-review",
+          "condition": {
+            "type": "success"
+          }
+        }
       ],
       "required_inputs": [
         "decision-record"
@@ -160,6 +204,8 @@
         "Decision and artifacts are linked to the task"
       ],
       "failure_policy": "block",
+      "required": true,
+      "skip_policy": "never",
       "max_attempts": 1,
       "timeout_seconds": 120
     }

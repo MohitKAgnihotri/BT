@@ -30,15 +30,28 @@ def schema_errors(instance: Any, schema: dict, label: str) -> list[str]:
     ]
 
 
+def dependency_stage_id(dependency: Any) -> str | None:
+    if isinstance(dependency, dict):
+        stage_id = dependency.get("stage_id")
+        return stage_id if isinstance(stage_id, str) else None
+    return dependency if isinstance(dependency, str) else None
+
+
 def ancestors(stage_id: str, stage_map: dict[str, dict]) -> set[str]:
     found: set[str] = set()
-    pending = list(stage_map[stage_id].get("depends_on", []))
+    pending = [
+        dependency_stage_id(dependency)
+        for dependency in stage_map[stage_id].get("depends_on", [])
+    ]
     while pending:
         item = pending.pop()
-        if item in found or item not in stage_map:
+        if item is None or item in found or item not in stage_map:
             continue
         found.add(item)
-        pending.extend(stage_map[item].get("depends_on", []))
+        pending.extend(
+            dependency_stage_id(dependency)
+            for dependency in stage_map[item].get("depends_on", [])
+        )
     return found
 
 
@@ -62,6 +75,16 @@ def semantic_errors(roles: list[dict], squad: dict, workflow: dict, task_bundle:
         if (member.get("role_id"), member.get("role_version")) not in role_map:
             errors.append(f"CFG-002 unresolved role {member.get('role_id')}@{member.get('role_version')}")
 
+    workflow_ref = squad.get("workflow_ref")
+    if isinstance(workflow_ref, dict):
+        if (workflow_ref.get("id"), workflow_ref.get("version")) != (
+            workflow.get("id"),
+            workflow.get("version"),
+        ):
+            errors.append("CFG-005 workflow_ref ID/version does not match workflow definition")
+    else:
+        errors.append("CFG-005 workflow_ref must identify a versioned workflow definition")
+
     stages = workflow.get("stages", [])
     stage_ids = [s.get("id") for s in stages]
     if len(set(stage_ids)) != len(stage_ids):
@@ -69,23 +92,81 @@ def semantic_errors(roles: list[dict], squad: dict, workflow: dict, task_bundle:
     stage_map = {s.get("id"): s for s in stages}
     producers: dict[str, str] = {}
     for stage in stages:
+        stage_id = stage.get("id")
+        completion_policy = workflow.get("completion_policy", {})
+        if stage.get("required"):
+            if stage.get("failure_policy") == "allow_optional_failure":
+                errors.append(f"CFG-013 required stage cannot allow optional failure: {stage_id}")
+            if stage.get("skip_policy") == "optional_only":
+                errors.append(f"CFG-013 required stage cannot use optional-only skip policy: {stage_id}")
+        if (
+            stage.get("skip_policy") == "explicit_waiver"
+            or stage.get("failure_policy") == "explicit_waiver"
+        ) and completion_policy.get("allow_explicit_waiver") is not True:
+            errors.append(f"CFG-013 explicit waiver policy is not enabled for {stage_id}")
+
         for target in stage.get("target_slots", []):
             if target != "decision-owner" and target not in slot_map:
                 errors.append(f"CFG-005 unknown target slot {target} in {stage.get('id')}")
-        for dep in stage.get("depends_on", []):
-            if dep not in stage_map:
-                errors.append(f"CFG-006 unknown dependency {dep} in {stage.get('id')}")
-            if dep == stage.get("id"):
-                errors.append(f"CFG-006 self dependency in {dep}")
+        dependency_ids: set[str] = set()
+        for dependency in stage.get("depends_on", []):
+            dependency_id = dependency_stage_id(dependency)
+            if dependency_id is None:
+                errors.append(f"CFG-006 invalid dependency in {stage_id}")
+                continue
+            if dependency_id in dependency_ids:
+                errors.append(f"CFG-006 duplicate dependency {dependency_id} in {stage_id}")
+            dependency_ids.add(dependency_id)
+            if dependency_id not in stage_map:
+                errors.append(f"CFG-006 unknown dependency {dependency_id} in {stage_id}")
+                continue
+            if dependency_id == stage_id:
+                errors.append(f"CFG-006 self dependency in {dependency_id}")
+                continue
+            if not isinstance(dependency, dict):
+                errors.append(f"CFG-006 dependency {dependency_id} in {stage_id} must declare a condition")
+                continue
+            condition = dependency.get("condition")
+            if not isinstance(condition, dict):
+                errors.append(f"CFG-006 dependency {dependency_id} in {stage_id} has no condition")
+                continue
+            if condition.get("type") == "human_waiver" and workflow.get(
+                "completion_policy", {}
+            ).get("allow_explicit_waiver") is not True:
+                errors.append(f"CFG-013 human waiver dependency is not enabled in {stage_id}")
         for output in stage.get("produces", []):
             if output in producers:
                 errors.append(f"CFG-001 duplicate output producer {output}")
             producers[output] = stage.get("id")
 
+    for stage in stages:
+        for dependency in stage.get("depends_on", []):
+            dependency_id = dependency_stage_id(dependency)
+            condition = dependency.get("condition") if isinstance(dependency, dict) else None
+            if not isinstance(condition, dict) or dependency_id not in stage_map:
+                continue
+            if condition.get("type") == "output_type":
+                output_type = condition.get("output_type")
+                if producers.get(output_type) != dependency_id:
+                    errors.append(
+                        f"CFG-016 output type {output_type} is not produced by dependency {dependency_id}"
+                    )
+            elif condition.get("type") == "completed_members_minimum":
+                capacity = sum(
+                    slot_map[slot].get("max_participants", 0)
+                    for slot in stage_map[dependency_id].get("target_slots", [])
+                    if slot in slot_map
+                )
+                if condition.get("minimum_completed_members", 0) > capacity:
+                    errors.append(
+                        f"CFG-016 completed-member minimum exceeds capacity of dependency {dependency_id}"
+                    )
+
     indegree = {sid: 0 for sid in stage_ids}
     children = {sid: [] for sid in stage_ids}
     for stage in stages:
-        for dep in stage.get("depends_on", []):
+        for dependency in stage.get("depends_on", []):
+            dep = dependency_stage_id(dependency)
             if dep in stage_map:
                 indegree[stage["id"]] += 1
                 children[dep].append(stage["id"])
@@ -195,7 +276,8 @@ def semantic_errors(roles: list[dict], squad: dict, workflow: dict, task_bundle:
 def main() -> int:
     roles = load(BUNDLE / "roles.json")
     squad = load(BUNDLE / "squad.json")
-    workflow = load(BUNDLE / "workflow.json")
+    workflow: dict[str, Any] = {}
+    workflow_label = "workflow.json"
     task_bundle = load(ROOT / "examples" / "technical-design-review.json")
     errors: list[str] = []
     for schema_path in sorted(SCHEMAS.glob("*.schema.json")):
@@ -207,23 +289,35 @@ def main() -> int:
     catalog_schema = load(SCHEMAS / "role-catalog-v1.schema.json")
     errors.extend(schema_errors(roles, catalog_schema, "roles.json"))
     workflow_ref = squad.get("workflow_ref", "")
-    ref_path = Path(workflow_ref)
-    if ref_path.is_absolute() or ".." in ref_path.parts:
-        errors.append("CFG-005 workflow_ref must be a local relative path inside the configuration bundle")
+    if not isinstance(workflow_ref, dict):
+        errors.append("CFG-005 workflow_ref must identify a versioned workflow definition")
     else:
-        resolved_workflow = (BUNDLE / ref_path).resolve()
-        try:
-            resolved_workflow.relative_to(BUNDLE.resolve())
-            if not resolved_workflow.is_file() or load(resolved_workflow).get("id") != workflow.get("id"):
-                errors.append("CFG-005 workflow_ref does not resolve to the supplied workflow definition")
-        except ValueError:
-            errors.append("CFG-005 workflow_ref escapes the configuration bundle")
+        ref_path = Path(workflow_ref.get("path", ""))
+        if ref_path.is_absolute() or ".." in ref_path.parts:
+            errors.append("CFG-005 workflow_ref must be a local relative path inside the configuration bundle")
+        else:
+            resolved_workflow = (BUNDLE / ref_path).resolve()
+            try:
+                resolved_workflow.relative_to(BUNDLE.resolve())
+                if not resolved_workflow.is_file():
+                    errors.append("CFG-005 workflow_ref does not resolve to a workflow definition")
+                else:
+                    referenced_workflow = load(resolved_workflow)
+                    workflow = referenced_workflow
+                    workflow_label = ref_path.as_posix()
+                    if (
+                        referenced_workflow.get("id") != workflow_ref.get("id")
+                        or referenced_workflow.get("version") != workflow_ref.get("version")
+                    ):
+                        errors.append("CFG-005 workflow_ref does not match referenced workflow ID/version")
+            except ValueError:
+                errors.append("CFG-005 workflow_ref escapes the configuration bundle")
 
     role_schema = load(SCHEMAS / "role-v1.schema.json")
     for index, role in enumerate(roles):
         errors.extend(schema_errors(role, role_schema, f"roles.json[{index}]"))
     errors.extend(schema_errors(squad, load(SCHEMAS / "squad-v1.schema.json"), "squad.json"))
-    errors.extend(schema_errors(workflow, load(SCHEMAS / "workflow-v1.schema.json"), "workflow.json"))
+    errors.extend(schema_errors(workflow, load(SCHEMAS / "workflow-v1.schema.json"), workflow_label))
 
     core = load(SCHEMAS / "core-v1.schema.json")
     task_schema = {

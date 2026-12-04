@@ -27,6 +27,21 @@ class CollaborationContractTests(unittest.TestCase):
                            "authority_grant_ref": ref("authority_grant", "g1"), "activated_by": actor(),
                            "waivable": False, "effective_from": "2026-12-04T10:00:00Z", "version": 1}
 
+    def feedback(self, work_status):
+        record = {**base("feedback", "f1"), "origin_ref": ref("comment", "c1"),
+                  "target_ref": ref("task", "task1"), "author": actor(),
+                  "requested_change": "Fix the issue", "recipient": {"principal_id": "dev"},
+                  "priority": "high", "required": True, "disposition": "open",
+                  "work_status": work_status, "audience": {"scope": "task_participants"}}
+        if work_status == "resolved":
+            record["resolution_ref"] = ref("resolution", "r1")
+        return record
+
+    def annotation(self, locator):
+        return {**base("annotation", "a1"), "comment_ref": ref("comment", "c1"),
+                "target_ref": ref("artifact", "a1"), "target_version": "1.0",
+                "locator": locator, "anchor_status": "anchored"}
+
     def test_schema_valid(self):
         self.assertEqual("BT collaboration records v1", load_schema()["title"])
     def test_comment_requires_author(self):
@@ -85,13 +100,74 @@ class CollaborationContractTests(unittest.TestCase):
                  "granted_by": "owner", "status": "active"}
         errors = validate_collaboration_graph({"Constraint": [self.constraint], "ConstraintWaiver": [waiver], "AuthorityGrant": [grant]})
         self.assertTrue(any("non-waivable" in error for error in errors))
-    def test_closed_feedback_requires_accepted_resolution(self):
-        feedback = {**base("feedback", "f1"), "origin_ref": ref("comment", "c1"),
-                    "target_ref": ref("task", "task1"), "author": actor(), "requested_change": "Fix",
-                    "recipient": {"principal_id": "dev"}, "priority": "high", "required": True,
+
+    def test_waiver_may_be_non_expiring(self):
+        constraint = copy.deepcopy(self.constraint)
+        constraint["waivable"] = True
+        waiver = {**base("constraint_waiver", "w1"), "constraint_ref": ref("constraint", "x1"),
+                  "scope_ref": ref("task", "task1"), "reason": "Approved exception",
+                  "issuer": actor(), "authority_grant_ref": ref("authority_grant", "gw")}
+        waiver_grant = {**base("authority_grant", "gw"), "subject_principal_id": "alice",
+                        "capability": "constraint.waive", "scope_ref": ref("task", "task1"),
+                        "granted_by": "owner", "status": "active"}
+        self.assertEqual([], validate_record("ConstraintWaiver", waiver))
+        errors = validate_collaboration_graph(
+            {"Constraint": [constraint], "ConstraintWaiver": [waiver],
+             "AuthorityGrant": [self.grant, waiver_grant]}
+        )
+        self.assertEqual([], errors)
+
+    def test_feedback_uses_documented_work_statuses(self):
+        statuses = ["unacknowledged", "acknowledged", "in_progress", "blocked", "resolved"]
+        for status in statuses:
+            with self.subTest(status=status):
+                self.assertEqual([], validate_record("Feedback", self.feedback(status)))
+        for obsolete in ["open", "closed"]:
+            with self.subTest(status=obsolete):
+                self.assertTrue(validate_record("Feedback", self.feedback(obsolete)))
+
+    def test_resolved_feedback_requires_resolution(self):
+        feedback = self.feedback("resolved")
+        feedback.pop("resolution_ref")
+        errors = validate_record("Feedback", feedback)
+        self.assertTrue(any("resolution_ref" in error for error in errors))
+
+    def test_line_range_requires_ordered_bounds(self):
+        annotation = self.annotation({"kind": "line_range", "start": 2, "end": 5})
+        valid_errors = validate_collaboration_graph({"Annotation": [annotation]})
+        self.assertFalse(any("line range start exceeds end" in error for error in valid_errors))
+        annotation["locator"] = {"kind": "line_range", "start": 5, "end": 2}
+        errors = validate_collaboration_graph({"Annotation": [annotation]})
+        self.assertTrue(any("line range start exceeds end" in error for error in errors))
+
+    def test_each_locator_kind_requires_its_locator(self):
+        cases = {
+            "line_range": {"start": 1, "end": 2},
+            "section": {"path": "overview"},
+            "json_pointer": {"path": "/properties/name"},
+            "symbol": {"symbol": "validate"},
+            "object": {"object_id": "node-1"},
+        }
+        required_fields = {
+            "line_range": ("start", "end"),
+            "section": ("path",),
+            "json_pointer": ("path",),
+            "symbol": ("symbol",),
+            "object": ("object_id",),
+        }
+        for kind, fields in cases.items():
+            with self.subTest(kind=kind):
+                annotation = self.annotation({"kind": kind, **fields})
+                self.assertEqual([], validate_record("Annotation", annotation))
+                for field in required_fields[kind]:
+                    invalid = copy.deepcopy(annotation)
+                    invalid["locator"].pop(field)
+                    self.assertTrue(validate_record("Annotation", invalid))
+
+    def test_resolved_feedback_requires_accepted_resolution(self):
+        feedback = {**self.feedback("resolved"),
                     "disposition": "accepted", "disposition_actor": actor(),
-                    "disposition_grant_ref": ref("authority_grant", "fdg"), "work_status": "closed",
-                    "audience": {"scope": "task_participants"}, "resolution_ref": ref("resolution", "r1")}
+                    "disposition_grant_ref": ref("authority_grant", "fdg")}
         resolution = {**base("resolution", "r1"), "feedback_ref": ref("feedback", "f1"),
                       "status": "proposed", "resolver": actor(), "rationale": "Done"}
         grant = {**base("authority_grant", "fdg"), "subject_principal_id": "alice",

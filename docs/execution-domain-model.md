@@ -20,14 +20,15 @@ The model follows five rules:
 |---|---|---|---|
 | Workspace | Collaboration and policy boundary containing tasks and their records | Stable workspace ID; policy/configuration versions are separately pinned | Workspace governance service / authorized human administrators |
 | Task | User-owned engineering objective and decision context; unit of collaboration across iterations | Stable task ID; each iteration references immutable input/scope snapshots | BT orchestrator owns task lifecycle; human owner controls authorized reopen/cancel requests |
-| Task iteration | Explicit revision of task scope, constraints or inputs following request-changes/reopen | Monotonic iteration number or immutable iteration ID, linked to predecessor and delta | Orchestrator records; task owner authorizes material scope changes |
+| Task iteration | Explicit revision of task scope, constraints or inputs following request-changes/reopen | Positive monotonic number; immutable input/scope snapshots; later iterations reference the preceding iteration and a non-empty delta | Orchestrator records; task owner authorizes material scope changes |
 | Role definition | Reusable responsibility, required inputs, output contract and constraints | Role ID + immutable version | Configuration registry / maintainers |
 | Squad definition | Versioned collection of named role slots and membership requirements | Squad ID + immutable version | Configuration registry / maintainers |
 | Role slot | Named position in a squad, referencing a role definition/version constraint | Slot ID unique within squad version | Configuration registry / maintainers |
 | Workflow definition | Declarative graph of stage definitions, dependencies, checkpoints and completion criteria | Workflow ID + immutable version | Configuration registry / maintainers |
 | Stage definition | Reusable step in a workflow graph; not a running stage | Stage ID unique within workflow version | Configuration registry / maintainers |
-| Workflow run | One execution of a task iteration against pinned workflow, squad, role, schema and policy versions | Unique run ID; immutable configuration/input pins | BT orchestrator |
+| Workflow run | One execution of a task iteration against pinned workflow, squad, role, schema and policy versions | Unique run ID; immutable configuration/input pins and resolved participant refs | BT orchestrator |
 | Stage run | One runtime occurrence of a stage definition within one workflow run | Unique stage-run ID; references run + stage-definition ID | BT orchestrator |
+| Stage skip waiver | Human-authorized, single-stage approval to skip a required stage | Waiver ID; exact workflow-run/stage-run refs, reason, authorization-decision ref and expiry | Orchestrator records; live policy boundary verifies authority and expiry |
 | Assignment | One run-scoped, bounded work item allocated to a role slot/stage; carries question, inputs, output contract and budget | Unique assignment ID; references exactly one run and stage run; retries retain this ID | BT orchestrator |
 | Participant | Human or machine actor that can be bound to a role slot; identity is not a role | Stable participant ID/type; external identity is scoped and protected | Identity/connection registry; human identity provider for people |
 | Participant binding | Immutable per-run resolution of a role slot/assignment to a participant and (for machine participants) a runtime adapter profile | Binding ID; pins participant, slot, role/version, adapter/version, capability snapshot and policy/config digests | Orchestrator creates and pins it; policy engine independently evaluates each action |
@@ -35,7 +36,8 @@ The model follows five rules:
 | Invocation | One logical request to a bound participant for an assignment, with a defined input and output contract | Invocation ID; references run, stage run, assignment and binding | Orchestrator owns invocation lifecycle |
 | Attempt | One actual execution try for an invocation; retries create new attempt IDs | Attempt ID + ordinal; immutable start/end/result and runtime evidence | Orchestrator records attempt state; runtime reports observations, not authoritative BT state |
 | Message | Typed communication envelope between participants or orchestrator components | Message ID + schema version; correlation/causation references | Sender may create; orchestrator validates, routes and records |
-| Handoff | Durable transfer of responsibility or required information to a recipient assignment/role slot | Handoff ID; explicit sender, recipient, purpose, required artifact/context refs and deadline | Orchestrator controls routing and acknowledgement state |
+| Handoff | Durable transfer of responsibility or required information to a resolved participant | Handoff ID; explicit sender and recipient participant, required input refs, deadline and durable acknowledgement record | Orchestrator resolves routing before creation and validates recipient acknowledgement |
+| Handoff acknowledgement | Recipient's durable accepted/declined response to one handoff | Acknowledgement ID; exact handoff, participant identity, response and timestamp | Orchestrator validates that the actor is the resolved recipient and the response matches handoff state |
 | Context snapshot | Immutable manifest of source references, content digests, provenance, classification, ACL decisions and transformations | Snapshot ID + digest; changed source creates a new snapshot | Context service creates; policy engine authorizes access at retrieval/delivery time |
 | Finding | Typed claim produced by an assignment, with classification, confidence and limitations | Finding ID; immutable revision/version; references evidence | Producing assignment proposes; validator accepts/rejects structural and semantic validity |
 | Evidence | Provenance record supporting or challenging a finding | Evidence ID + source/version/digest and capture metadata | Evidence service records; source ACL governs access |
@@ -44,6 +46,10 @@ The model follows five rules:
 | Tool request | Request by a participant to invoke a named capability/action against a target | Request ID; exact argument digest, principal, invocation, policy and approval references | Tool gateway/policy engine decides; participant cannot approve itself |
 | Tool result | Auditable outcome of an authorized tool request | Result ID; request reference, status and output/evidence refs | Tool gateway records; caller cannot rewrite result |
 | Workflow event | Append-only fact about a lifecycle or governance transition | Event ID; entity reference, schema version, actor, timestamps and correlation/causation | Orchestrator/event recorder; corrections are compensating events |
+
+### Tool-action approval contract
+
+A `ToolRequest` records exact `scope` and `policy_version` in addition to its principal, capability, tool, action, target and canonical argument digest. When trusted policy evaluation requires human approval, its `approval_ref` identifies an `ApprovalV1` bound to those request fields, an approving human, issuance/expiry timestamps and `single_use: true`. The validator rejects expired, revoked, consumed or mismatched approvals. Persisting the consumed state atomically is a runtime authorization-store responsibility and is not implemented here. The reference may be absent only when trusted policy says approval is not required. This contract does not enable write-capable actions.
 
 ### Terms that must not be conflated
 
@@ -95,9 +101,13 @@ Workspace
                  └── Human decision checkpoint / decision
 ```
 
-Definitions (role, squad, workflow, stage) are referenced by immutable IDs and versions; they are not children that are copied and edited inside a run. Each run records the exact resolved versions and digests.
+Definitions (role, squad, workflow, stage) are referenced by immutable IDs and versions; they are not children that are copied and edited inside a run. Each run records the exact resolved versions and digests. Its role-digest map uses `role-id@version` keys; every assignment's exact `role_ref` must resolve to a digest entry, and its slot must be allowed by the pinned stage run.
+
+Workflow, squad, policy and role-definition digests are SHA-256 over UTF-8 JSON serialized with sorted object keys, compact separators, `ensure_ascii=false`, and non-finite numbers rejected. `canonical_json_digest` in `scripts/validate_execution_contracts.py` is the canonical implementation; `role_definition_digest` is its role-specific wrapper. Supplying the resolved role catalogue as `role_definitions` to `validate_execution_graph` verifies each role pin against its exact role definition; without that catalogue, the graph check can confirm only assignment-to-pin consistency.
 
 A task may have multiple workflow runs over its lifetime. A workflow run belongs to exactly one task iteration. A run-scoped assignment belongs to exactly one run and stage run. One assignment may have multiple invocations if the workflow explicitly decomposes work; one invocation has one or more attempts. Each attempt uses the invocation's pinned binding unless an explicit orchestrator-recorded rebind policy creates a new invocation or binding revision. Do not silently change runtime, model, context or policy halfway through an attempt.
+
+The workflow run records its resolved `participant_refs` roster. A handoff recipient must match one of those participant references; a participant-shaped identifier alone is not evidence that the recipient belongs to the run.
 
 ## Lifecycle map and transition ownership
 
@@ -156,7 +166,7 @@ The v1 invocation schema couples an invocation to `attempt_id`. V2 `InvocationV2
 
 The workflow definition's stage remains a definition. V2 `StageRunV2` represents a runtime occurrence and references both the workflow run and immutable stage definition. `WorkflowRunV2` pins task iteration, workflow/squad definitions and configuration digests.
 
-The additive v2 contract is defined in [execution-records-v2.schema.json](../schemas/execution-records-v2.schema.json). Cross-record run/workspace integrity is checked by [validate_execution_contracts.py](../scripts/validate_execution_contracts.py); v1 contracts remain unchanged for backward compatibility.
+The execution v2 contract is defined in [execution-records-v2.schema.json](../schemas/execution-records-v2.schema.json). Cross-record run/workspace integrity is checked by [validate_execution_contracts.py](../scripts/validate_execution_contracts.py). The core v1 schema is still a pre-deployment draft and was corrected in place to require workspace scoping; this does not promise compatibility with deployed readers. Existing records are not rewritten. Once a schema is frozen or released, breaking changes require a new version and an explicit compatibility/migration note.
 
 ## Red-review remediation status
 
@@ -169,11 +179,11 @@ The six adversarial findings have concrete remediations in this branch:
 - **R5 — Event audit contract:** `WorkflowEventV2` requires actor type, occurred/recorded timestamps, correlation/causation, schema version and typed entity reference. Semantic validation rejects cross-workspace references and agent/runtime-authored lifecycle transitions.
 - **R6 — Identity scope:** all v2 records use `(workspace_id, entity_type, local_id)`; provider-native IDs are separately namespaced by provider, adapter and execution surface.
 
-These are additive v2 contracts. Existing v1 records and identifiers remain readable and immutable; migration requires an explicit version-aware conversion and proven reference meaning.
+The execution v2 changes are additive to legacy execution records. Core v1 is a proposed, pre-deployment contract and its workspace-scope correction is not a deployed compatibility promise. Existing records and identifiers remain unchanged; any future conversion requires explicit version-aware handling and proven reference meaning.
 
 ## Required semantic invariants
 
-1. Every workflow run belongs to exactly one task iteration and pins immutable definition/schema/policy versions.
+1. Every workflow run belongs to exactly one task iteration; later iterations link to the immediately preceding iteration and preserve a non-empty input/scope delta.
 2. A stage run references exactly one workflow run and one stage definition from the run's pinned workflow version.
 3. Every assignment belongs to exactly one workflow run and stage run; its role slot resolves within the pinned squad version.
 4. Every participant binding resolves one valid participant to one role slot/assignment for the run; runtime adapter identity is distinct from participant and role identity.
@@ -182,7 +192,7 @@ These are additive v2 contracts. Existing v1 records and identifiers remain read
 7. Child success cannot bypass parent completion guards or required human checkpoints.
 8. Only orchestrator-owned transitions alter BT lifecycle state; adapter status is evidence, not authority.
 9. Messages, references, findings and tool results cannot grant permissions or mutate lifecycle state.
-10. Every decision binds to exact task iteration and artifact/synthesis versions and is recorded by the authorized human decision owner.
+10. Every decision references at least one exact-version artifact/synthesis record, binds to its task iteration, and is recorded by the authorized human decision owner.
 11. Cross-run references are rejected unless explicitly modelled as external provenance or predecessor/causation links.
 12. All retries, rebinding, rebase, waiver and late-result handling are explicit append-only events.
 
@@ -192,5 +202,5 @@ These are additive v2 contracts. Existing v1 records and identifiers remain read
 - M4-03: invocation/attempt schema split, retry/cancellation/timeout/unknown-state transitions and budgets.
 - M4-04: message type registry, durable handoff semantics and delivery/acknowledgement.
 - M4-05: context snapshot ACL, provenance, revocation and reviewer isolation.
-- M4-06: tool request/result, action-specific approval and idempotency.
+- M4-06 runtime tool request/result integration, action-time approval enforcement, atomic single-use consumption and idempotency; the ApprovalV1 contract is defined above.
 - M4-07: complete reference trace, schema/semantic validators and negative fixtures.
