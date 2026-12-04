@@ -16,37 +16,44 @@ Parent: [#3 — Milestone 3: Squad, role and workflow model](https://github.com/
 | M3-06 Semantic validation | [#9](https://github.com/MohitKAgnihotri/BT/issues/9) | Cross-reference and graph validation rules |
 | M3-07 Review and baseline | [#10](https://github.com/MohitKAgnihotri/BT/issues/10) | Reviewed, versioned design baseline |
 
-The initial proposal and examples are in branch design/squad-role-workflow-model-v1. These issues track refinement, validation and acceptance; they are not all marked complete merely because a first draft exists.
-
 ## Design baseline review
 
 Parent: [#12 — Design baseline review](https://github.com/MohitKAgnihotri/BT/issues/12)
 
-The remediation branch adds deterministic schema/semantic validation, negative fixtures, lifecycle/security/execution/evaluation design notes and a rule catalogue. CI evidence and human acceptance remain required before closing the review.
+The remediation baseline now includes deterministic schema/semantic validation, negative fixtures, CI, lifecycle/security/execution/evaluation design notes and a rule catalogue. The review issue remains the record for final human acceptance and any remaining remediation.
+
+## Milestone 4 — Agent execution and interaction model
+
+Plan: [docs/milestone-4-plan.md](milestone-4-plan.md) · Parent: [#14](https://github.com/MohitKAgnihotri/BT/issues/14)
+
+| Work item | GitHub issue | Outcome |
+|---|---|---|
+| M4-01 Execution identities and lifecycle vocabulary | [#16](https://github.com/MohitKAgnihotri/BT/issues/16) | Consistent entity glossary, ownership and lifecycle map |
+| M4-02 Participant bindings and runtime adapter | [#17](https://github.com/MohitKAgnihotri/BT/issues/17) | Per-run binding and provider-neutral adapter boundary |
+| M4-03 Invocation, attempt and cancellation | [#18](https://github.com/MohitKAgnihotri/BT/issues/18) | Retry, timeout, cancellation, idempotency and late-result rules |
+| M4-04 Typed messaging and handoffs | [#19](https://github.com/MohitKAgnihotri/BT/issues/19) | Versioned messages, durable handoffs and correlation |
+| M4-05 Context assembly and provenance | [#20](https://github.com/MohitKAgnihotri/BT/issues/20) | ACL enforcement, immutable snapshots and reviewer isolation |
+| M4-06 Tool gateway authorization | [#21](https://github.com/MohitKAgnihotri/BT/issues/21) | Tool request/result, exact-action approval and audit semantics |
+| M4-07 Reference trace and validation | [#22](https://github.com/MohitKAgnihotri/BT/issues/22) | End-to-end read-only trace and deterministic negative tests |
+
+The existing invocation, message, tool-request and context-snapshot schemas are starting points for M4, not proof that the runtime contracts are complete. Refine them in place and preserve compatibility/versioning notes.
 
 ## Following milestones
 
-### Milestone 4 — Agent execution and interaction model
-- Define invocation lifecycle and execution-attempt record.
-- Define message envelopes and typed handoff payloads.
-- Define context snapshots, provenance and isolation boundaries.
-- Define timeout, cancellation, retry and idempotency semantics.
-- Define tool gateway request, authorization and result contracts.
-
 ### Milestone 5 — Evaluation and observability
-- Define quality and policy evaluation dimensions.
-- Define reproducibility metadata and evaluation datasets.
-- Define trace/event correlation and operational metrics.
-- Define cost, latency and token accounting without provider lock-in.
-- Define review feedback and regression strategy.
+- Turn the evaluation model into an executable evaluation harness and versioned representative dataset.
+- Define trace/event correlation, operational metrics and run-level diagnostics.
+- Define provider-neutral accounting for cost, latency, tokens and tool usage.
+- Define human feedback, regression gates and adjudication workflows.
+- Validate quality gates independently from policy hard gates.
 
 ### Milestone 6 — Reference implementation
-- Compare implementation options against accepted contracts.
-- Select a minimal runtime and persistence approach through ADRs.
+- Compare implementation options against accepted contracts through ADRs.
+- Select a minimal runtime and persistence approach only after the execution model is accepted.
 - Implement schema/semantic validation and a deterministic workflow runner.
 - Run the read-only technical design review end to end.
 - Add integration tests, failure injection and an operator-facing run report.
 
 ## Working agreement
 
-Keep design proposals separate from accepted decisions. Every implementation item must reference the contract or ADR it implements. Prefer small pull requests with executable validation over large speculative frameworks.
+Keep design proposals separate from accepted decisions. Every implementation item must reference the contract or ADR it implements. Prefer small reviewable pull requests with executable validation over large speculative frameworks.
