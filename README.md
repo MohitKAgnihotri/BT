@@ -40,6 +40,7 @@ Engineering decisions often require several kinds of expertise, evidence from di
 - [Core domain contracts](docs/contracts.md)
 - [Task workflow state machine](docs/workflow-state-machine.md)
 - [Lifecycle semantics](docs/lifecycle-semantics.md)
+- [Execution record validator](scripts/validate_execution_contracts.py)
 - [Canonical execution domain model (M4-01)](docs/execution-domain-model.md)
 - [Execution and context model](docs/execution-and-context-model.md)
 - [Security and data governance](docs/security-and-data-governance.md)
@@ -59,7 +60,9 @@ Engineering decisions often require several kinds of expertise, evidence from di
 ### Milestone 4 — Agent execution and interaction model
 - [Milestone 4 plan](docs/milestone-4-plan.md)
 - [Milestone 4 tracking issue](https://github.com/MohitKAgnihotri/BT/issues/14)
-- [Invocation schema](schemas/invocation-v1.schema.json)
+- [Invocation schema (v1 compatibility)](schemas/invocation-v1.schema.json)
+- [Execution record contracts (v2)](schemas/execution-records-v2.schema.json)
+- [Execution lifecycle contract](docs/lifecycle-semantics.md)
 - [Message envelope schema](schemas/message-v1.schema.json)
 - [Tool request schema](schemas/tool-request-v1.schema.json)
 - [Context snapshot schema](schemas/context-snapshot-v1.schema.json)
@@ -132,6 +135,7 @@ Design status vocabulary: **Proposed**, **Accepted**, **Superseded** and **Rejec
 │   └── decisions/
 ├── schemas/
 │   ├── core-v1.schema.json
+│   ├── execution-records-v2.schema.json
 │   ├── role-v1.schema.json
 │   ├── role-catalog-v1.schema.json
 │   ├── squad-v1.schema.json
@@ -141,9 +145,11 @@ Design status vocabulary: **Proposed**, **Accepted**, **Superseded** and **Rejec
 │   ├── tool-request-v1.schema.json
 │   └── context-snapshot-v1.schema.json
 ├── scripts/
-│   └── validate_config.py
+│   ├── validate_config.py
+│   └── validate_execution_contracts.py
 ├── tests/
-│   └── test_validate_config.py
+│   ├── test_validate_config.py
+│   └── test_execution_contracts.py
 └── examples/
     └── technical-design-review/
         ├── roles.json
