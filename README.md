@@ -104,6 +104,7 @@ Install development dependencies and run the deterministic schema/semantic check
 
 ```bash
 python -m pip install -r requirements-dev.txt
+python -m playwright install chromium
 python scripts/validate_config.py
 python -m unittest discover -s tests -v
 ```
@@ -171,9 +172,55 @@ python -m bt_mvp.gui --demo --spec my-spec.md
 python -m bt_mvp.gui --page-url "https://example.atlassian.net/wiki/spaces/ENG/pages/12345/Design"
 ```
 
-Then open the printed localhost URL. The server binds to 127.0.0.1 only, and state-changing
+Then open the printed localhost URL. The server defaults to 127.0.0.1, and state-changing
 endpoints require a workspace header so cross-site requests cannot drive the workspace. The
 `--demo` mode uses a scripted offline agent and never sends content anywhere.
+
+Read the rendered spec by default; **Edit spec** opens Markdown with an inline version note.
+Select text to comment on its exact quote. The sidebar follows document position; click a
+quote/section header to scroll to and highlight it. Open, Resolved, Outdated and Needs-you
+filters retain all history. Changed/deleted sections mark old anchors outdated. Resolve/reopen
+threads, explicitly answer questions, and accept/reject each section suggestion using its
+before/after diff. Typing appears in the thread being answered. **Page history** compares any
+two saved versions. **Your name** assigns a browser-local participant ID; names and reactions
+are display aids, not authenticated accounts or approval votes.
+
+Use `--store /private/path/workspace.json` to retain the workspace across restarts. The private
+snapshot contains all spec versions, selected quotes, discussions, display names, reactions,
+decisions, publication receipts and (for publishable imports) the native HTML baseline.
+It is a snapshot, not an immutable audit log. Store and exported reports contain page content:
+choose their location/retention accordingly. Temporary native body/edit files are removed
+after each operation; the snapshot deliberately retains the baseline. Do not share stores
+or reports with anyone not authorized to read the page.
+
+### Publish an agreed version
+
+The GUI's real-backend Confluence import retains matching-version Markdown and HTML;
+HTML and native snapshot tokens are never sent to Copilot or the browser. The terminal-only
+report workflow above remains read-only. Confluence live documents (`live_doc`) can be
+imported for review, but publishing them is disabled. Local-file/demo workspaces and old stores without
+that baseline can export reports, but cannot publish.
+
+Record **Accept** for the exact current spec, then choose **Publish**. Preparation reads the
+published page and full draft, checks identity/version and unrelated draft changes, and
+displays the complete local diff and target. **Confirm publication** is the separate write
+action. A preparation expires after five minutes and is single-use; local/source changes
+require a new preview. Publication uses targeted native HTML node edits, never a whole-page
+Markdown overwrite, and reads back the result. A verified receipt updates the baseline;
+an unknown outcome blocks further writes until the page is inspected and reimported.
+Timeouts are reconciled read-only, never retried automatically. Published/draft metadata
+(including title, status and space) must match the import; missing metadata requires reimport.
+Space instructions are checked again at confirmation, not only during preparation.
+
+Supported changes are ordinary paragraphs, headings, lists, emphasis, links, code blocks,
+blockquotes and basic tables with an exact one-to-one native block mapping. Rich/annotated
+changed nodes, ambiguous mappings, lossy conversions and unavailable space instructions
+fail closed. Unchanged opaque nodes are preserved. Nonempty space instructions currently
+require manual publication in Confluence rather than guessed compliance. Reimport a changed
+remote page before reviewing/publishing again; there is no automatic merge.
+
+Backend, browser and fake-native tests qualify this offline flow. They are **not** evidence
+of live Copilot processing or a live Confluence publication in your environment.
 
 ### Cloud deployment
 
@@ -186,7 +233,7 @@ python -m bt_mvp.gui --host 0.0.0.0 --port 8377 --page-url "https://..."
 ```
 
 The server refuses non-local binds without `BT_WORKSPACE_TOKEN`. The browser asks for the token
-once and stores it in localStorage. Put SSO or IP allowlisting in front for real multi-user use —
+in an inline form and stores it in sessionStorage. Put SSO or IP allowlisting in front for real multi-user use —
 the token is a minimal guard, not user-level authentication.
 
 ## How to contribute

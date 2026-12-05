@@ -1,12 +1,39 @@
 import asyncio
 import unittest
+from unittest.mock import AsyncMock, MagicMock, patch
+from datetime import datetime, timezone
 
 from aiohttp.test_utils import TestClient, TestServer
 
 from bt_mvp.gui import DemoAgent, create_workspace, make_app
+from bt_mvp.confluence import ConfluencePage
 
 
 SPEC = "# Spec\n\n## Goals\n\nBuild it.\n"
+
+
+class GuiImportTests(unittest.TestCase):
+    def test_live_document_import_is_review_only_and_skips_classic_html_binding(self):
+        from bt_mvp.gui import main
+        url = "https://example.atlassian.net/wiki/spaces/ENG/pages/12345/Design"
+        page = ConfluencePage(url, "12345", "Design", "live_doc", "7", SPEC,
+                              False, datetime.now(timezone.utc))
+        backend = MagicMock()
+        backend.__aenter__ = AsyncMock(return_value=backend)
+        backend.__aexit__ = AsyncMock()
+        observed = []
+
+        async def serve(workspace, *args, **kwargs):
+            observed.append(workspace.snapshot())
+            raise KeyboardInterrupt()
+
+        with patch("bt_mvp.gui.fetch_page", return_value=page), \
+                patch("bt_mvp.gui.fetch_draft", side_effect=AssertionError("not a classic page")), \
+                patch("bt_mvp.copilot.CopilotAcpClient", return_value=backend), \
+                patch("bt_mvp.gui.serve", side_effect=serve):
+            self.assertEqual(0, main(["--page-url", url, "--yes"]))
+        self.assertEqual("live_doc", observed[0]["source"]["type"])
+        self.assertFalse(observed[0]["publishing_available"])
 
 
 async def make_client(test_case):
@@ -19,6 +46,32 @@ async def make_client(test_case):
 
 
 class GuiApiTests(unittest.IsolatedAsyncioTestCase):
+    async def test_publish_routes_require_auth_accept_and_explicit_confirmation(self):
+        from bt_mvp.publishing import Publisher, bind_source
+        from tests.test_mvp_publishing import NativeFixture, URL, MD
+        native = NativeFixture()
+        workspace = create_workspace(MD, title="Design",
+            source={"url": URL, "page_id": "12345", "version": "7"}, copilot=DemoAgent())
+        bind_source(workspace, native.fetch(URL, draft=False))
+        client = TestClient(TestServer(make_app(workspace, publisher=Publisher(adapter=native))))
+        await client.start_server()
+        self.addAsyncCleanup(client.close)
+        self.addAsyncCleanup(workspace.close)
+        self.assertEqual(403, (await client.post("/api/publish/prepare")).status)
+        headers = {"x-bt-workspace": "1"}
+        self.assertEqual(409, (await client.post("/api/publish/prepare", headers=headers)).status)
+        state = await (await client.get("/api/state")).json()
+        self.assertTrue(state["publishing_available"])
+        self.assertNotIn("data-local-id", str(state))
+        workspace.edit_spec(MD.replace("Build it.", "Build safely."))
+        workspace.record_decision("accept", "Reviewed")
+        preview = await (await client.post("/api/publish/prepare", headers=headers)).json()
+        self.assertEqual([], native.writes)
+        self.assertNotIn("snapshot", str(preview))
+        receipt = await client.post("/api/publish/confirm", json={
+            "preparation_id": preview["preparation_id"]}, headers=headers)
+        self.assertEqual("verified", (await receipt.json())["status"])
+
     async def test_state_and_index(self):
         client, workspace = await make_client(self)
         response = await client.get("/api/state")
@@ -39,14 +92,16 @@ class GuiApiTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_spec_edit_and_decision_endpoints(self):
         client, workspace = await make_client(self)
-        edit = await client.put("/api/spec", json={"markdown": SPEC + "\nmore\n", "note": "n"},
+        edit = await client.put("/api/spec", json={"markdown": SPEC + "\nmore\n", "note": "n",
+                                                  "expected_version": 1},
                                 headers={"x-bt-workspace": "1"})
         self.assertEqual(200, edit.status)
         self.assertEqual(2, workspace.spec.version)
         bad = await client.post("/api/decision", json={"outcome": "bogus"},
                                 headers={"x-bt-workspace": "1"})
         self.assertEqual(400, bad.status)
-        good = await client.post("/api/decision", json={"outcome": "defer", "rationale": "later"},
+        good = await client.post("/api/decision", json={"outcome": "defer", "rationale": "later",
+                                                       "expected_version": 2},
                                  headers={"x-bt-workspace": "1"})
         self.assertEqual(200, good.status)
         self.assertEqual("defer", workspace.decision.outcome)
@@ -60,6 +115,28 @@ class GuiApiTests(unittest.IsolatedAsyncioTestCase):
     async def test_empty_spec_rejected(self):
         with self.assertRaises(ValueError):
             create_workspace("x" * 40001, title="t", source={}, copilot=DemoAgent())
+
+    async def test_api_rejects_non_object_and_stale_mutations(self):
+        client, workspace = await make_client(self)
+        headers = {"x-bt-workspace": "1"}
+        invalid = await client.post("/api/messages", json=[], headers=headers)
+        self.assertEqual(400, invalid.status)
+        missing = await client.put("/api/spec", json={"markdown": SPEC}, headers=headers)
+        self.assertEqual(400, missing.status)
+        stale = await client.put("/api/spec", json={"markdown": SPEC, "expected_version": 0},
+                                 headers=headers)
+        self.assertEqual(409, stale.status)
+
+    async def test_history_and_safe_static_delivery(self):
+        client, workspace = await make_client(self)
+        response = await client.get("/api/history/compare?from=1&to=1",
+                                    headers={"x-bt-workspace": "1"})
+        self.assertEqual(200, response.status)
+        self.assertEqual("equal", (await response.json())["diff"][0]["op"])
+        asset = await client.get("/static/app.js")
+        self.assertEqual(200, asset.status)
+        denied = await client.get("/static/workspace.py")
+        self.assertEqual(404, denied.status)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,309 @@
+import os
+import re
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from urllib.request import urlopen
+
+from playwright.sync_api import sync_playwright
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class WorkspaceBrowserTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.playwright = sync_playwright().start()
+        cls.browser = cls.playwright.chromium.launch()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.browser.close()
+        cls.playwright.stop()
+
+    def setUp(self):
+        self.scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(self.scratch.cleanup)
+        self.process = subprocess.Popen(
+            [sys.executable, "-m", "tests.fixtures.workspace_browser_server",
+             self.scratch.name] + (["--publish-fixture"] if
+                 self._testMethodName.startswith("test_publish_") else []),
+            cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            text=True)
+        self.addCleanup(self.stop_server)
+        ready = Path(self.scratch.name) / "ready"
+        for _ in range(200):
+            if ready.exists():
+                break
+            if self.process.poll() is not None:
+                raise RuntimeError(self.process.communicate()[1])
+            time.sleep(0.05)
+        else:
+            raise RuntimeError("browser fixture did not become ready")
+        self.url = ready.read_text()
+        with urlopen(self.url, timeout=5) as response:
+            assert response.status == 200
+        self.context = self.browser.new_context()
+        self.addCleanup(self.context.close)
+        self.page = self.context.new_page()
+        self.dialogs = []
+        self.page.on("dialog", lambda dialog: (self.dialogs.append(dialog.type), dialog.dismiss()))
+        self.page.goto(self.url)
+        self.page.locator("#document .spec-section").first.wait_for()
+
+    def stop_server(self):
+        if self.process.poll() is None:
+            self.process.terminate()
+        self.process.communicate(timeout=10)
+
+    def test_rendered_read_mode_and_edit_cancel_save(self):
+        page = self.page
+        self.assertTrue(page.locator("#document h1").count())
+        self.assertFalse(page.locator("#spec-editor").is_visible())
+        page.get_by_role("button", name="Edit spec", exact=True).click()
+        before = page.locator("#spec-editor").input_value()
+        page.locator("#spec-editor").fill(before + "\nUnsaved.\n")
+        page.get_by_role("button", name="Cancel edit", exact=True).click()
+        page.get_by_role("button", name="Edit spec", exact=True).click()
+        self.assertEqual(before, page.locator("#spec-editor").input_value())
+        page.locator("#spec-editor").fill(before + "\nSaved.\n")
+        page.locator("#version-note").fill("Browser save")
+        page.get_by_role("button", name="Save version", exact=True).click()
+        page.wait_for_function("() => document.querySelector('#document').textContent.includes('Saved.')")
+        self.assertEqual([], self.dialogs)
+
+    def test_no_external_content_requests(self):
+        requests = []
+        self.page.on("request", lambda r: requests.append(r.url))
+        self.page.reload()
+        self.page.locator("#document .spec-section").first.wait_for()
+        self.assertTrue(all(url.startswith(self.url) for url in requests), requests)
+
+    def select_quote(self):
+        self.page.evaluate("""() => {
+          const text = document.querySelector('#document .spec-section p').firstChild;
+          const range = document.createRange();
+          range.setStart(text, 9); range.setEnd(text, 11);
+          const selection = getSelection(); selection.removeAllRanges(); selection.addRange(range);
+          document.dispatchEvent(new Event('mouseup'));
+        }""")
+
+    def test_select_quote_comment_and_anchor_highlight(self):
+        self.select_quote()
+        self.page.get_by_role("button", name="Comment on selection").click()
+        self.assertEqual("hi", self.page.locator("#selected-quote").inner_text())
+        self.page.locator("#comment-body").fill("@risk-reviewer Explain this text")
+        self.page.get_by_role("button", name="Post comment", exact=True).click()
+        thread = self.page.locator(".thread").filter(has_text="Explain this text").first
+        thread.wait_for()
+        thread.locator(".anchor-button").click()
+        self.assertTrue(self.page.locator(".anchor-highlight").count())
+        self.assertNotEqual("@risk-reviewer Explain this text",
+                            thread.locator(".anchor-button").inner_text())
+
+    def test_composer_quote_is_not_silently_replaced_by_another_selection(self):
+        page = self.page
+        self.select_quote()
+        page.get_by_role("button", name="Comment on selection").click()
+        page.evaluate("""() => {
+          const text = document.querySelectorAll('#document .spec-section p')[1].firstChild;
+          const range = document.createRange();
+          range.selectNodeContents(text);
+          getSelection().removeAllRanges(); getSelection().addRange(range);
+          document.dispatchEvent(new Event('mouseup'));
+        }""")
+        self.assertEqual("hi", page.locator("#selected-quote").inner_text())
+        page.locator("#comment-body").fill("@risk-reviewer Preserve displayed quote")
+        page.get_by_role("button", name="Post comment", exact=True).click()
+        thread = page.locator(".thread").filter(has_text="Preserve displayed quote").first
+        thread.wait_for()
+        self.assertEqual("hi", thread.locator(".anchor-button").inner_text())
+
+    def test_reply_draft_focus_and_cursor_survive_refresh_and_filter_switch(self):
+        page = self.page
+        page.locator("#comment-body").fill("@risk-reviewer Draft retention thread")
+        page.get_by_role("button", name="Post comment", exact=True).click()
+        thread = page.locator(".thread").filter(has_text="Draft retention thread").first
+        thread.get_by_role("button", name="Mark answered", exact=True).wait_for()
+        reply = thread.locator("textarea")
+        reply.fill("Unsent draft text")
+        reply.evaluate("el => el.setSelectionRange(3, 8)")
+        page.request.post(self.url + "api/participants", data={"display_name": "Refresh peer"},
+                          headers={"x-bt-workspace": "1"})
+        page.locator("#participants").filter(has_text="Refresh peer").wait_for()
+        self.assertTrue(reply.evaluate("el => el === document.activeElement"))
+        self.assertEqual([3, 8], reply.evaluate("el => [el.selectionStart, el.selectionEnd]"))
+        page.get_by_role("button", name="Resolved", exact=False).click()
+        thread.wait_for(state="hidden")
+        page.get_by_role("button", name="Open (", exact=False).click()
+        self.assertEqual("Unsent draft text", reply.input_value())
+
+    def test_ordinary_reply_does_not_answer_question_and_clears_after_refresh(self):
+        page = self.page
+        page.locator("#comment-body").fill("@risk-reviewer Explicit answer required")
+        page.get_by_role("button", name="Post comment", exact=True).click()
+        thread = page.locator(".thread").filter(has_text="Explicit answer required").first
+        thread.get_by_role("button", name="Mark answered", exact=True).wait_for()
+        question_id = thread.locator(".message").filter(
+            has=page.get_by_role("button", name="Mark answered", exact=True)).get_attribute("data-message")
+        held = []
+        page.route("**/api/messages", lambda route: held.append(route))
+        reply = thread.locator("textarea")
+        reply.fill("Unrelated comment, not an answer")
+        thread.get_by_role("button", name="Reply", exact=True).click()
+        page.wait_for_function("() => document.querySelector('#threads')")
+        page.request.post(self.url + "api/participants", data={"display_name": "Refresh while posting"},
+                          headers={"x-bt-workspace": "1"})
+        page.locator("#participants").filter(has_text="Refresh while posting").wait_for()
+        self.assertEqual(1, len(held))
+        held[0].continue_()
+        thread.locator(".message").filter(has_text="Unrelated comment, not an answer").wait_for()
+        self.assertTrue(thread.locator(f'[data-message="{question_id}"]').get_by_role(
+            "button", name="Mark answered", exact=True).is_visible())
+        page.wait_for_function("""() => {
+          const card = [...document.querySelectorAll('.thread')].find(t =>
+            t.textContent.includes('Explicit answer required'));
+          return card && card.querySelector('textarea').value === '';
+        }""")
+
+    def test_typing_is_in_reply_thread_and_questions_need_human(self):
+        self.page.locator("#comment-body").fill("@risk-reviewer Review for ownership")
+        self.page.get_by_role("button", name="Post comment", exact=True).click()
+        thread = self.page.locator(".thread").filter(has_text="Review for ownership").first
+        thread.locator(".typing").wait_for()
+        self.assertIn("risk-reviewer", thread.locator(".typing").inner_text())
+        thread.get_by_role("button", name="Mark answered", exact=True).first.wait_for()
+        self.page.get_by_role("button", name="Needs you", exact=False).click()
+        thread.get_by_role("button", name="Mark answered", exact=True).first.click()
+        thread.wait_for(state="hidden")
+
+    def test_resolve_filter_outdated_and_no_native_dialogs(self):
+        self.select_quote()
+        self.page.get_by_role("button", name="Comment on selection").click()
+        self.page.locator("#comment-body").fill("Anchored note")
+        self.page.get_by_role("button", name="Post comment", exact=True).click()
+        thread = self.page.locator(".thread").filter(has_text="Anchored note").first
+        thread.wait_for()
+        # All five reviewing roles reply before resolution; later replies reopen threads.
+        thread.get_by_role("button", name="Mark answered", exact=True).nth(4).wait_for()
+        thread.get_by_role("button", name="Resolve", exact=True).click()
+        self.page.get_by_role("button", name="Resolved", exact=False).click()
+        self.page.locator(".thread").filter(has_text="Anchored note").first.wait_for()
+        self.page.get_by_role("button", name="Edit spec", exact=True).click()
+        editor = self.page.locator("#spec-editor")
+        editor.fill(editor.input_value().replace("Build it.", "Changed by human."))
+        self.page.get_by_role("button", name="Save version", exact=True).click()
+        self.page.get_by_role("button", name="Outdated", exact=False).click()
+        self.page.locator(".thread.outdated").filter(has_text="Anchored note").first.wait_for()
+        self.assertEqual([], self.dialogs)
+
+    def test_stale_save_retains_draft_and_sse_does_not_replace_it(self):
+        self.page.get_by_role("button", name="Edit spec", exact=True).click()
+        editor = self.page.locator("#spec-editor")
+        editor.fill(editor.input_value() + "\nMy unsaved draft\n")
+        other = self.context.new_page()
+        other.goto(self.url)
+        other.locator("#document .spec-section").first.wait_for()
+        other.get_by_role("button", name="Edit spec", exact=True).click()
+        second = other.locator("#spec-editor")
+        second.fill(second.input_value() + "\nOther saved version\n")
+        other.get_by_role("button", name="Save version", exact=True).click()
+        self.page.wait_for_function("() => document.querySelector('#spec-version').textContent !== 'v1'")
+        self.assertIn("My unsaved draft", editor.input_value())
+        self.page.get_by_role("button", name="Save version", exact=True).click()
+        self.page.locator("#error").filter(has_text="spec has changed").wait_for()
+        self.assertIn("My unsaved draft", editor.input_value())
+
+    def test_suggestion_diff_accept_history_and_inline_decision(self):
+        page = self.page
+        page.locator("#comment-body").fill("@implementation-specialist Suggest measurable criteria")
+        page.get_by_role("button", name="Post comment", exact=True).click()
+        suggestion = page.locator(".message").filter(has=page.get_by_role(
+            "button", name="Accept suggestion", exact=True)).first
+        suggestion.wait_for()
+        self.assertIn("Acceptance criteria", suggestion.locator(".diff").inner_text())
+        suggestion.get_by_role("button", name="Accept suggestion", exact=True).click()
+        page.wait_for_function(
+            "() => document.querySelector('#document').textContent.includes('Acceptance criteria')")
+        page.get_by_role("button", name="Page history", exact=True).click()
+        page.locator("#compare-from").select_option("1")
+        page.locator("#compare-to").select_option(label=page.locator(
+            "#compare-to option").last.inner_text())
+        page.get_by_role("button", name="Compare versions", exact=True).click()
+        page.locator("#history .diff").filter(has_text="Acceptance criteria").wait_for()
+        page.get_by_role("button", name="Record decision", exact=True).click()
+        page.locator("#rationale").fill("Reviewed the criteria")
+        page.get_by_role("button", name="Record outcome", exact=True).click()
+        page.wait_for_function("() => document.querySelector('#spec-version').textContent.includes('accept')")
+        self.assertEqual([], self.dialogs)
+
+    def test_display_name_and_reaction_toggle(self):
+        page = self.page
+        page.get_by_role("button", name="Your name", exact=True).click()
+        page.locator("#display-name").fill("Test reader")
+        page.get_by_role("button", name="Save name", exact=True).click()
+        page.locator("#comment-body").fill("My named feedback")
+        page.get_by_role("button", name="Post comment", exact=True).click()
+        message = page.locator(".message").filter(has_text="My named feedback").last
+        message.wait_for()
+        self.assertIn("Test reader", message.locator(".meta").inner_text())
+        agree = message.get_by_role("button", name=re.compile(r"^👍 Agree"))
+        agree.click()
+        message.get_by_role("button", name="👍 Agree (1)", exact=True).wait_for()
+        message.get_by_role("button", name="👍 Agree (1)", exact=True).click()
+        message.get_by_role("button", name="👍 Agree (0)", exact=True).wait_for()
+        page.reload()
+        page.locator("#document .spec-section").first.wait_for()
+        page.locator(".message").filter(has_text="My named feedback").last.wait_for()
+        self.assertEqual([], self.dialogs)
+
+    def test_suggestion_rejection_and_changed_target_conflict(self):
+        page = self.page
+        page.locator("#comment-body").fill("@implementation-specialist Suggest criteria")
+        page.get_by_role("button", name="Post comment", exact=True).click()
+        accept = page.get_by_role("button", name="Accept suggestion", exact=True).first
+        accept.wait_for()
+        page.get_by_role("button", name="Edit spec", exact=True).click()
+        editor = page.locator("#spec-editor")
+        editor.fill(editor.input_value().replace("Build it.", "Build something else."))
+        page.get_by_role("button", name="Save version", exact=True).click()
+        page.get_by_role("button", name="Outdated", exact=False).click()
+        accept.click()
+        page.locator("#error").filter(has_text="changed").wait_for()
+        self.assertNotIn("Acceptance criteria", page.locator("#document").inner_text())
+        page.get_by_role("button", name="Reject suggestion", exact=True).first.click()
+        page.locator(".message").filter(has_text="Suggestion rejected").wait_for()
+        self.assertEqual([], self.dialogs)
+
+    def test_local_publish_disabled_with_explanation(self):
+        self.assertTrue(self.page.get_by_role("button", name="Publish", exact=True).is_disabled())
+        self.assertIn("export", self.page.locator("#publish-availability").inner_text().lower())
+
+    def test_publish_preview_confirmation_and_verified_receipt(self):
+        page = self.page
+        requests = []
+        page.on("request", lambda request: requests.append(request.url))
+        self.assertTrue(page.get_by_role("button", name="Publish", exact=True).is_disabled())
+        page.get_by_role("button", name="Edit spec", exact=True).click()
+        editor = page.locator("#spec-editor")
+        editor.fill(editor.input_value().replace("Build it.", "Build safely."))
+        page.get_by_role("button", name="Save version", exact=True).click()
+        page.wait_for_function("() => document.querySelector('#document').textContent.includes('Build safely.')")
+        page.get_by_role("button", name="Record decision", exact=True).click()
+        page.locator("#rationale").fill("Approved for publication")
+        page.get_by_role("button", name="Record outcome", exact=True).click()
+        page.get_by_role("button", name="Publish", exact=True).click()
+        page.locator("#publish .diff").filter(has_text="Build safely.").wait_for()
+        self.assertIn("example.atlassian.net", page.locator("#publish").inner_text())
+        self.assertNotIn("snapshot", page.locator("body").inner_text().lower())
+        self.assertFalse(any("/publish/confirm" in url for url in requests))
+        page.get_by_role("button", name="Confirm publication", exact=True).click()
+        page.locator("#publish-status").filter(has_text="verified").wait_for()
+        self.assertEqual([], self.dialogs)
+        self.assertTrue(all(url.startswith(self.url) for url in requests), requests)
+        page.get_by_role("button", name="Publish", exact=True).click()
+        page.locator("#publish").filter(has_text="No unpublished changes").wait_for()

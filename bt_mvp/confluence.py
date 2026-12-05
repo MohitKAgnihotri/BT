@@ -18,6 +18,100 @@ class ConfluenceReadError(Exception):
 
 
 @dataclass(frozen=True)
+class ConfluenceDraft:
+    page_id: str
+    source_url: str
+    published_version: str
+    snapshot_token: str
+    html: str
+    metadata: dict
+
+
+def _native_json(command, runner):
+    try:
+        result = runner(command, shell=False, capture_output=True, text=True,
+                        check=False, timeout=120)
+        if result.returncode:
+            raise ValueError("Native Confluence operation failed; prepare again after checking the page")
+        envelope = json.loads(result.stdout)
+        if not isinstance(envelope, dict) or not isinstance(envelope.get("data"), dict):
+            raise ValueError("Malformed native Confluence result")
+        return envelope["data"]
+    except (OSError, subprocess.TimeoutExpired, json.JSONDecodeError, TypeError) as exc:
+        raise ValueError("Native Confluence result unavailable; do not retry writes automatically") from exc
+
+
+def fetch_draft(page_url, *, runner=subprocess.run, draft=True):
+    requested = _validate_page_url(page_url)
+    with tempfile.TemporaryDirectory(prefix="bt-confluence-html-") as directory:
+        output = Path(directory) / "page.html"
+        command = ["twg", "confluence", "content", "get", requested,
+                   "--detail", "full", "--format", "html", "--body-only",
+                   "--output-file", str(output), "-o", "json", "--include-metadata"]
+        if draft:
+            command.append("--draft")
+        data = _native_json(command, runner)
+        body = data.get("body", {})
+        if (not isinstance(body, dict) or body.get("format") != "html"
+                or body.get("lossyConversion") is not False or body.get("lostFeatures")):
+            raise ValueError("Lossless HTML required for publication")
+        if "outputFile" in body:
+            if body["outputFile"] != str(output):
+                raise ValueError("Unexpected native body output path")
+            html = output.read_text(encoding="utf-8")
+        else:
+            html = body.get("value")
+        source = _validate_page_url(data.get("externalUrl", ""))
+        metadata = data.get("metadata", {})
+        if not isinstance(metadata, dict):
+            raise ValueError("Malformed native publication metadata")
+        version = _version_string(metadata.get("version", data.get("version")))
+        token = data.get("snapshotToken", "")
+        if (data.get("type") != "page" or data.get("id") != _page_id_from_url(requested)
+                or _page_id_from_url(source) != data.get("id")
+                or _page_origin(source) != _page_origin(requested)
+                or not isinstance(html, str) or not html.strip() or version is None
+                or any(not isinstance(data.get(key), str) or not data[key]
+                       for key in ("title", "status", "spaceId"))
+                or not isinstance(token, str) or (draft and not token)):
+            raise ValueError("Incomplete or mismatched native page identity/snapshot")
+        known = {"id", "type", "externalUrl", "version", "body", "metadata", "detail",
+                 "snapshotToken", "title", "status", "spaceId"}
+        state = {key: data[key] for key in ("title", "status", "spaceId")}
+        state["metadata"] = {key: value for key, value in metadata.items()
+                             if key not in {"version", "author", "analytics", "hasSpaceInstructions"}}
+        state["extra"] = {key: value for key, value in data.items() if key not in known}
+        metadata = {**metadata, "spaceId": data["spaceId"], "publication_state": state}
+        return ConfluenceDraft(data["id"], source, version, token, html, metadata)
+
+
+def apply_native_edits(draft, edits, *, runner=subprocess.run):
+    with tempfile.TemporaryDirectory(prefix="bt-confluence-edits-") as directory:
+        path = Path(directory) / "edits.json"
+        path.touch(mode=0o600)
+        path.write_text(json.dumps(edits), encoding="utf-8")
+        return _native_json(["twg", "confluence", "content", "update", draft.source_url,
+                             "--snapshot-token", draft.snapshot_token,
+                             "--edits-file", str(path), "--ack-body-formats", "-y",
+                             "-o", "json"], runner)
+
+
+def fetch_space_instructions(draft, *, runner=subprocess.run):
+    if draft.metadata.get("hasSpaceInstructions") is False:
+        return ""
+    space_id = draft.metadata.get("spaceId")
+    if not isinstance(space_id, str) or not space_id.isdigit():
+        raise ValueError("Space instructions unavailable; publication blocked")
+    data = _native_json(["twg", "confluence", "space", "instructions", "get",
+                         "--id", space_id, "--site", urlsplit(draft.source_url).hostname,
+                         "-o", "json"], runner)
+    instructions = data.get("spaceInstructions")
+    if not isinstance(instructions, str):
+        raise ValueError("Space instructions unavailable; publication blocked")
+    return instructions
+
+
+@dataclass(frozen=True)
 class ConfluencePage:
     source_url: str
     page_id: str
@@ -138,6 +232,8 @@ def fetch_page(
             "--body-only",
             "--output-file",
             str(body_output),
+            "--site",
+            urlsplit(requested_url).hostname,
         ]
         try:
             result = runner(command, shell=False, capture_output=True, text=True, check=False)
@@ -193,13 +289,18 @@ def fetch_page(
         raise ConfluenceReadError("Confluence returned malformed page metadata")
 
     external_url = data.get("externalUrl")
+    if external_url is None:
+        provenance = envelope.get("request")
+        if not isinstance(provenance, dict) or provenance.get("urlOrId") != requested_url:
+            raise ConfluenceReadError("Confluence returned no matching request provenance")
+        external_url = requested_url
     if not isinstance(external_url, str):
         raise ConfluenceReadError("Confluence returned malformed page metadata")
     source_url = _validate_page_url(external_url)
     requested_page_id = _page_id_from_url(requested_url)
     source_page_id = _page_id_from_url(source_url)
     if (
-        content_type != "page"
+        content_type not in {"page", "live_doc"}
         or page_id != requested_page_id
         or page_id != source_page_id
         or _page_origin(requested_url) != _page_origin(source_url)
