@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
+from functools import cached_property
 import hashlib
 import inspect
 import json
@@ -93,6 +94,10 @@ class Message:
     addressed_to: list[str] = field(default_factory=list)
     answered: bool = False
 
+    @cached_property
+    def html(self) -> str:
+        return render_fragment(self.body)[0]
+
 
 @dataclass
 class Thread:
@@ -136,6 +141,13 @@ class WorkspaceConflict(ValueError):
     """A mutation is based on stale workspace state."""
 
 
+def _bounded_agent_body(body: str) -> str:
+    if len(body) > _MAX_BODY_CHARACTERS:
+        body = re.sub(r"\A(?:[ \t]*\r?\n)+", "", body)
+    body = body[:_MAX_BODY_CHARACTERS]
+    return body if body.strip() else ""
+
+
 def parse_agent_messages(text: str) -> list[dict[str, Any]]:
     """Extract structured messages from an agent reply.
 
@@ -161,8 +173,8 @@ def parse_agent_messages(text: str) -> list[dict[str, Any]]:
         for item in items[:_MAX_AGENT_MESSAGES_PER_TURN]:
             if not isinstance(item, dict) or not isinstance(item.get("body"), str):
                 continue
-            body = item["body"]
-            if not body.strip():
+            body = _bounded_agent_body(item["body"])
+            if not body:
                 continue
             raw_kind = item.get("kind")
             kind = raw_kind if isinstance(raw_kind, str) and raw_kind in MESSAGE_KINDS else "comment"
@@ -173,7 +185,7 @@ def parse_agent_messages(text: str) -> list[dict[str, Any]]:
                 edit = None
             messages.append({
                 "kind": kind,
-                "body": body[:_MAX_BODY_CHARACTERS],
+                "body": body,
                 "section": section,
                 "replies_to": replies_to,
                 "edit": edit if edit and len(edit) <= _MAX_BODY_CHARACTERS * 12 else None,
@@ -184,9 +196,10 @@ def parse_agent_messages(text: str) -> list[dict[str, Any]]:
             })
         if messages:
             return messages
-    if not text.strip():
+    body = _bounded_agent_body(text)
+    if not body:
         return []
-    return [{"kind": "comment", "body": text[:_MAX_BODY_CHARACTERS], "section": None,
+    return [{"kind": "comment", "body": body, "section": None,
              "replies_to": None, "edit": None}]
 
 
@@ -267,7 +280,7 @@ class Workspace:
             ],
             "participants": [asdict(p) for p in self.participants.values()],
             "threads": threads,
-            "messages": [{**asdict(m), "html": render_fragment(m.body)[0]} for m in self.messages],
+            "messages": [{**asdict(m), "html": m.html} for m in self.messages],
             "peer_collaboration": self.peer_collaboration,
             "decision": asdict(self.decision) if self.decision else None,
             "decision_current": bool(self.decision and self.decision.spec_version == self.spec.version),
@@ -691,10 +704,16 @@ class Workspace:
             task.cancel()
         await asyncio.gather(*list(self._tasks), return_exceptions=True)
 
+    def _peer_invitation_current(self, message: Message) -> bool:
+        thread = self.threads.get(message.thread_id)
+        return (message.spec_version == self.spec.version
+                and thread is not None and thread.status == "open"
+                and thread.anchor is not None
+                and anchor_state(Anchor(**thread.anchor), self.document) == "current")
+
     def _route_peer_mentions(self, message: Message, chain: set[str] | None, depth: int) -> None:
         if (not self.peer_collaboration or chain is None or depth >= _MAX_PEER_HOPS
-                or message.spec_version != self.spec.version
-                or self.threads[message.thread_id].status != "open"):
+                or not self._peer_invitation_current(message)):
             return
         for target in dict.fromkeys(_MENTION.findall(prose_text(message.body))):
             if target not in self.roles or target in chain:
@@ -715,6 +734,11 @@ class Workspace:
             self._set_status(agent_id, "queued", _MODE_LABELS[mode])
             try:
                 async with self._semaphore:
+                    if peer_depth and not self._peer_invitation_current(trigger):
+                        self._emit("agent_turn_skipped", participant=agent_id, turn=turn_id,
+                                   reason="Peer invitation is outdated or resolved")
+                        self._set_status(agent_id, "idle")
+                        return
                     self._set_status(agent_id, "thinking", _MODE_LABELS[mode])
                     turn_spec_version = self.spec.version
                     prompt = self._agent_prompt(role, mode, trigger)
@@ -730,6 +754,10 @@ class Workspace:
                     reply = await self._run_role(role, prompt, on_text)
                     default_thread = trigger.thread_id if trigger is not None else None
                     for item in parse_agent_messages(reply):
+                        if peer_depth and not self._peer_invitation_current(trigger):
+                            self._emit("agent_reply_discarded", participant=agent_id, turn=turn_id,
+                                       reason="Peer invitation is outdated or resolved")
+                            break
                         if item.get("resolve_thread"):
                             try:
                                 self.vote_resolution(item["resolve_thread"], agent_id,
@@ -939,7 +967,7 @@ def render_workspace_report(workspace: Workspace) -> str:
                 f"- **{_escape_markdown(author.name if author else message.author)}** ({_escape_markdown(message.kind)}, "
                 f"spec v{message.spec_version}{disposition}):"
             )
-            lines.extend(["", _inert_output(message.body.strip()), ""])
+            lines.extend(["", _inert_output(message.body), ""])
             if message.reactions:
                 reactions = {workspace.participants[p].name if p in workspace.participants else p: r
                              for p, r in message.reactions.items()}

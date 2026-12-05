@@ -2,6 +2,7 @@ import asyncio
 import json
 import unittest
 from types import SimpleNamespace
+from unittest.mock import patch
 
 from bt_mvp.gui import DemoAgent
 from bt_mvp.workspace import Workspace, parse_agent_messages, render_workspace_report, spec_sections
@@ -17,6 +18,28 @@ def make_workspace(**kwargs):
 
 
 class WorkspaceTests(unittest.IsolatedAsyncioTestCase):
+    async def test_report_preserves_leading_code_indentation(self):
+        workspace = make_workspace()
+        self.addAsyncCleanup(workspace.close)
+        workspace.post_human_message("    if ready:\n        deploy()\n", recipients=[])
+        self.assertIn("\n    if ready:\n        deploy()\n", render_workspace_report(workspace))
+
+    async def test_refresh_reuses_message_html_while_metadata_changes(self):
+        workspace = make_workspace()
+        self.addAsyncCleanup(workspace.close)
+        message = workspace.post_human_message("**Ready** `<script>`", recipients=[])
+        first = workspace.snapshot()["messages"][0]
+        self.assertIn("<strong>Ready</strong>", first["html"])
+        self.assertIn("&lt;script&gt;", first["html"])
+        message.reactions["human"] = "agree"
+        with patch("bt_mvp.workspace.render_fragment", side_effect=AssertionError(
+                "unchanged messages must not be re-rendered on refresh")):
+            refreshed = workspace.snapshot()["messages"][0]
+        self.assertEqual(first["html"], refreshed["html"])
+        self.assertEqual({"human": "agree"}, refreshed["reactions"])
+        workspace.post_human_message("*New* message", recipients=[])
+        self.assertIn("<em>New</em>", workspace.snapshot()["messages"][1]["html"])
+
     async def test_initial_pass_runs_all_reviewing_agents_simultaneously(self):
         workspace = make_workspace()
         workspace.start()
@@ -274,13 +297,118 @@ class PeerCollaborationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(["risk-reviewer"], [m.author for m in workspace.messages])
         self.assertFalse(any(e["type"] == "agent_turn_cancelled" for e in workspace.events))
 
+    async def test_inflight_peer_results_cannot_reopen_resolved_threads(self):
+        for proposal in (False, True):
+            with self.subTest(proposal=proposal):
+                workspace, backend = self.workspace({})
+                section = next(s for s in workspace.document.sections if s.heading == "Goals")
+                item = {"body": "@implementation-specialist continue"}
+                if proposal:
+                    item.update(kind="proposal", suggestion={
+                        "section_id": section.id, "base_digest": section.digest,
+                        "replacement": "## Goals\n\nA changed goal.\n\n"})
+                backend.bodies["architecture-specialist"] = [item]
+                backend.release = asyncio.Event()
+                workspace.set_peer_collaboration(True, "human")
+                invitation = workspace._add_message("risk-reviewer", "comment",
+                                                     "@architecture-specialist review")
+                workspace._schedule("architecture-specialist", "respond", invitation,
+                                     {"risk-reviewer", "architecture-specialist"}, 1)
+                await backend.started.wait()
+                workspace.set_thread_status(invitation.thread_id, "resolved", "human")
+                backend.release.set()
+                await workspace.wait_idle()
+                self.assertEqual([invitation], workspace.thread_messages(invitation.thread_id))
+                self.assertEqual("resolved", workspace.threads[invitation.thread_id].status)
+                self.assertEqual(["architecture-specialist"],
+                                 [role for role, _ in backend.prompts])
+                self.assertEqual("idle", workspace.participants["architecture-specialist"].status)
+
+    async def test_queued_peer_does_not_run_after_invitation_version_changes(self):
+        workspace, backend = self.workspace({
+            "architecture-specialist": ["@implementation-specialist continue"]})
+        workspace.set_peer_collaboration(True, "human")
+        invitation = workspace._add_message("risk-reviewer", "comment",
+                                             "@architecture-specialist review")
+        lock = workspace._agent_locks["architecture-specialist"]
+        await lock.acquire()
+        workspace._schedule("architecture-specialist", "respond", invitation,
+                             {"risk-reviewer", "architecture-specialist"}, 1)
+        workspace.edit_spec(SPEC + "\nNew version.\n")
+        lock.release()
+        await workspace.wait_idle()
+        self.assertEqual([invitation], workspace.thread_messages(invitation.thread_id))
+        peer_turns = [e for e in workspace.events if e["type"] == "agent_turn_started"
+                      and e.get("thread_id") == invitation.thread_id]
+        self.assertEqual([], peer_turns)
+        self.assertEqual("idle", workspace.participants["architecture-specialist"].status)
+
+    async def test_queued_peer_does_not_run_after_thread_resolution(self):
+        workspace, backend = self.workspace({})
+        workspace.set_peer_collaboration(True, "human")
+        invitation = workspace._add_message("risk-reviewer", "comment",
+                                             "@architecture-specialist review")
+        lock = workspace._agent_locks["architecture-specialist"]
+        await lock.acquire()
+        workspace._schedule("architecture-specialist", "respond", invitation,
+                             {"risk-reviewer", "architecture-specialist"}, 1)
+        workspace.set_thread_status(invitation.thread_id, "resolved", "human")
+        lock.release()
+        await workspace.wait_idle()
+        self.assertEqual([], backend.prompts)
+        self.assertEqual([invitation], workspace.thread_messages(invitation.thread_id))
+        self.assertEqual("resolved", workspace.threads[invitation.thread_id].status)
+
+    async def test_inflight_peer_does_not_commit_after_spec_changes(self):
+        workspace, backend = self.workspace({
+            "architecture-specialist": ["@implementation-specialist continue"]})
+        backend.release = asyncio.Event()
+        workspace.set_peer_collaboration(True, "human")
+        invitation = workspace._add_message("risk-reviewer", "comment",
+                                             "@architecture-specialist review")
+        workspace._schedule("architecture-specialist", "respond", invitation,
+                             {"risk-reviewer", "architecture-specialist"}, 1)
+        await backend.started.wait()
+        workspace.edit_spec(SPEC + "\nNew version.\n")
+        backend.release.set()
+        await workspace.wait_idle()
+        self.assertEqual([invitation], workspace.thread_messages(invitation.thread_id))
+
+    async def test_current_reassessment_does_not_invite_peers_into_outdated_anchor(self):
+        workspace, backend = self.workspace({})
+        original = workspace.post_human_message("Review this goal", section="Goals", recipients=[])
+        backend.bodies["risk-reviewer"] = [{
+            "body": "@architecture-specialist continue",
+            "replies_to": original.id,
+        }]
+        workspace.set_peer_collaboration(True, "human")
+        workspace.edit_spec(SPEC.replace("Build it.", "Build a different goal."))
+        await workspace.wait_idle()
+        thread = next(t for t in workspace.snapshot()["threads"] if t["id"] == original.thread_id)
+        self.assertTrue(thread["outdated"])
+        reassessment = next(m for m in workspace.thread_messages(original.thread_id)
+                            if m.author == "risk-reviewer")
+        self.assertEqual(2, reassessment.spec_version)
+        self.assertEqual([], [e for e in workspace.events if e["type"] == "agent_turn_started"
+                              and e["mode"] == "respond" and e["thread_id"] == original.thread_id])
+
 
 class ParserTests(unittest.TestCase):
+    def test_leading_blank_lines_do_not_displace_oversized_agent_reply(self):
+        for body in ("x" * 4000, "    if ready:\n        deploy()\n" + "x" * 3970):
+            for prefix in ("\n\n", " \t\r\n\r\n"):
+                for structured in (False, True):
+                    with self.subTest(body=body[:20], prefix=prefix, structured=structured):
+                        reply = prefix + body
+                        if structured:
+                            reply = json.dumps({"messages": [{"body": reply}]})
+                        self.assertEqual(body[:4000], parse_agent_messages(reply)[0]["body"])
+
     def test_agent_json_and_plaintext_preserve_markdown_indentation(self):
-        body = "    if ready:\n        deploy()\n"
-        for reply in (json.dumps({"messages": [{"body": body}]}), body):
-            with self.subTest(reply=reply):
-                self.assertEqual(body, parse_agent_messages(reply)[0]["body"])
+        for body in ("    if ready:\n        deploy()\n", "\n\n    if ready:\n        deploy()\n"):
+            for reply in (json.dumps({"messages": [{"body": body}]}), body):
+                with self.subTest(reply=reply):
+                    self.assertEqual(body, parse_agent_messages(reply)[0]["body"])
 
     def test_parse_json_messages(self):
         text = '{"messages": [{"kind": "challenge", "section": "Goals", "body": "unclear"}]}'
