@@ -93,6 +93,18 @@ class GuiApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("<script", message["html"])
         self.assertNotIn("<img", message["html"])
 
+    async def test_leading_indented_code_is_preserved_through_post_and_render(self):
+        client, workspace = await make_client(self)
+        body = "\n\n    if ready:\n        deploy()\n"
+        response = await client.post("/api/messages", json={"body": body, "recipients": []},
+                                     headers={"x-bt-workspace": "1"})
+        self.assertEqual(200, response.status)
+        state = await (await client.get("/api/state")).json()
+        self.assertEqual(body, state["messages"][0]["body"])
+        self.assertIn("<pre><code>if ready:\n    deploy()\n</code></pre>",
+                      state["messages"][0]["html"])
+        self.assertEqual("if ready:", state["threads"][0]["title"])
+
     async def test_explicit_recipients_route_only_selected_agents_and_persist(self):
         import tempfile
         from pathlib import Path

@@ -161,8 +161,8 @@ def parse_agent_messages(text: str) -> list[dict[str, Any]]:
         for item in items[:_MAX_AGENT_MESSAGES_PER_TURN]:
             if not isinstance(item, dict) or not isinstance(item.get("body"), str):
                 continue
-            body = item["body"].strip()
-            if not body:
+            body = item["body"]
+            if not body.strip():
                 continue
             raw_kind = item.get("kind")
             kind = raw_kind if isinstance(raw_kind, str) and raw_kind in MESSAGE_KINDS else "comment"
@@ -184,10 +184,9 @@ def parse_agent_messages(text: str) -> list[dict[str, Any]]:
             })
         if messages:
             return messages
-    stripped = text.strip()
-    if not stripped:
+    if not text.strip():
         return []
-    return [{"kind": "comment", "body": stripped[:_MAX_BODY_CHARACTERS], "section": None,
+    return [{"kind": "comment", "body": text[:_MAX_BODY_CHARACTERS], "section": None,
              "replies_to": None, "edit": None}]
 
 
@@ -402,7 +401,7 @@ class Workspace:
         known_sections = set(spec_sections(self.spec.markdown))
         if section not in known_sections:
             section = None
-        title = body.splitlines()[0][:100] if body else "Discussion"
+        title = next((line.strip()[:100] for line in body.splitlines() if line.strip()), "Discussion")
         thread = Thread(_short_id(), section, title, author, _now())
         self.threads[thread.id] = thread
         self._emit("thread_opened", thread=asdict(thread))
@@ -457,8 +456,7 @@ class Workspace:
                            participant_id: str = HUMAN, anchor: dict | None = None,
                            replies_to: str | None = None,
                            recipients: list[str] | None = None) -> Message:
-        body = body.strip()
-        if not body:
+        if not body.strip():
             raise ValueError("message body is required")
         if kind not in MESSAGE_KINDS:
             kind = "comment"

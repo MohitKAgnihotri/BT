@@ -251,6 +251,16 @@ class PeerCollaborationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(["risk-reviewer", "implementation-specialist"],
                          [m.author for m in workspace.messages])
 
+    async def test_leading_indented_agent_code_does_not_invite_peers(self):
+        workspace, _ = self.workspace({
+            "risk-reviewer": ["    @architecture-specialist\n"]})
+        workspace.set_peer_collaboration(True, "human")
+        workspace._schedule("risk-reviewer", "initial")
+        await workspace.wait_idle()
+        self.assertEqual(["risk-reviewer"], [m.author for m in workspace.messages])
+        self.assertIn("<pre><code>@architecture-specialist\n</code></pre>",
+                      workspace.snapshot()["messages"][0]["html"])
+
     async def test_disabling_stops_new_invitations_without_cancelling_running_turn(self):
         workspace, backend = self.workspace({
             "risk-reviewer": ["@architecture-specialist do not invite now"]})
@@ -266,6 +276,12 @@ class PeerCollaborationTests(unittest.IsolatedAsyncioTestCase):
 
 
 class ParserTests(unittest.TestCase):
+    def test_agent_json_and_plaintext_preserve_markdown_indentation(self):
+        body = "    if ready:\n        deploy()\n"
+        for reply in (json.dumps({"messages": [{"body": body}]}), body):
+            with self.subTest(reply=reply):
+                self.assertEqual(body, parse_agent_messages(reply)[0]["body"])
+
     def test_parse_json_messages(self):
         text = '{"messages": [{"kind": "challenge", "section": "Goals", "body": "unclear"}]}'
         items = parse_agent_messages(text)
