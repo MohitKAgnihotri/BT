@@ -232,6 +232,8 @@ def fetch_page(
             "--body-only",
             "--output-file",
             str(body_output),
+            "--site",
+            urlsplit(requested_url).hostname,
         ]
         try:
             result = runner(command, shell=False, capture_output=True, text=True, check=False)
@@ -287,13 +289,18 @@ def fetch_page(
         raise ConfluenceReadError("Confluence returned malformed page metadata")
 
     external_url = data.get("externalUrl")
+    if external_url is None:
+        provenance = envelope.get("request")
+        if not isinstance(provenance, dict) or provenance.get("urlOrId") != requested_url:
+            raise ConfluenceReadError("Confluence returned no matching request provenance")
+        external_url = requested_url
     if not isinstance(external_url, str):
         raise ConfluenceReadError("Confluence returned malformed page metadata")
     source_url = _validate_page_url(external_url)
     requested_page_id = _page_id_from_url(requested_url)
     source_page_id = _page_id_from_url(source_url)
     if (
-        content_type != "page"
+        content_type not in {"page", "live_doc"}
         or page_id != requested_page_id
         or page_id != source_page_id
         or _page_origin(requested_url) != _page_origin(source_url)

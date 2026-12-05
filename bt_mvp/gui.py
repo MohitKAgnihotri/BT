@@ -152,8 +152,9 @@ def main(argv=None):
             page = fetch_page(args.page_url)
             markdown, title = page.body_markdown, page.title
             source = {"url": page.source_url, "page_id": page.page_id, "version": page.version,
+                      "type": page.content_type,
                       "retrieved_at": page.retrieved_at.isoformat()}
-            if not restoring and not args.demo:
+            if not restoring and not args.demo and page.content_type == "page":
                 source_html = fetch_draft(args.page_url, draft=False)
                 if page.version != source_html.published_version:
                     raise ValueError("Source changed during import; reimport")

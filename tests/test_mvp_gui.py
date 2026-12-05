@@ -1,12 +1,39 @@
 import asyncio
 import unittest
+from unittest.mock import AsyncMock, MagicMock, patch
+from datetime import datetime, timezone
 
 from aiohttp.test_utils import TestClient, TestServer
 
 from bt_mvp.gui import DemoAgent, create_workspace, make_app
+from bt_mvp.confluence import ConfluencePage
 
 
 SPEC = "# Spec\n\n## Goals\n\nBuild it.\n"
+
+
+class GuiImportTests(unittest.TestCase):
+    def test_live_document_import_is_review_only_and_skips_classic_html_binding(self):
+        from bt_mvp.gui import main
+        url = "https://example.atlassian.net/wiki/spaces/ENG/pages/12345/Design"
+        page = ConfluencePage(url, "12345", "Design", "live_doc", "7", SPEC,
+                              False, datetime.now(timezone.utc))
+        backend = MagicMock()
+        backend.__aenter__ = AsyncMock(return_value=backend)
+        backend.__aexit__ = AsyncMock()
+        observed = []
+
+        async def serve(workspace, *args, **kwargs):
+            observed.append(workspace.snapshot())
+            raise KeyboardInterrupt()
+
+        with patch("bt_mvp.gui.fetch_page", return_value=page), \
+                patch("bt_mvp.gui.fetch_draft", side_effect=AssertionError("not a classic page")), \
+                patch("bt_mvp.copilot.CopilotAcpClient", return_value=backend), \
+                patch("bt_mvp.gui.serve", side_effect=serve):
+            self.assertEqual(0, main(["--page-url", url, "--yes"]))
+        self.assertEqual("live_doc", observed[0]["source"]["type"])
+        self.assertFalse(observed[0]["publishing_available"])
 
 
 async def make_client(test_case):

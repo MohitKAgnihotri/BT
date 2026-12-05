@@ -197,7 +197,8 @@ or reports with anyone not authorized to read the page.
 
 The GUI's real-backend Confluence import retains matching-version Markdown and HTML;
 HTML and native snapshot tokens are never sent to Copilot or the browser. The terminal-only
-report workflow above remains read-only. Local-file/demo workspaces and old stores without
+report workflow above remains read-only. Confluence live documents (`live_doc`) can be
+imported for review, but publishing them is disabled. Local-file/demo workspaces and old stores without
 that baseline can export reports, but cannot publish.
 
 Record **Accept** for the exact current spec, then choose **Publish**. Preparation reads the
