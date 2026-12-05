@@ -20,6 +20,35 @@ def load_page_fixture():
 
 
 class ConfluenceAdapterTests(unittest.TestCase):
+    def test_native_live_document_without_external_url_uses_explicit_site_and_echoed_request(self):
+        payload = load_page_fixture()
+        payload["data"]["type"] = "live_doc"
+        del payload["data"]["externalUrl"]
+        payload["request"] = {"urlOrId": PAGE_URL}
+
+        def runner(args, **kwargs):
+            self.assertIn("--site", args)
+            self.assertEqual("example.atlassian.net", args[args.index("--site") + 1])
+            return subprocess.CompletedProcess(args, 0, json.dumps(payload), "")
+
+        page = fetch_page(PAGE_URL, runner=runner)
+        self.assertEqual(PAGE_URL, page.source_url)
+        self.assertEqual("live_doc", page.content_type)
+        self.assertEqual("7", page.version)
+
+    def test_absent_url_without_matching_request_provenance_is_rejected(self):
+        for request in (None, {}, {"urlOrId": PAGE_URL.replace("12345", "99999")}):
+            payload = load_page_fixture()
+            payload["data"]["type"] = "live_doc"
+            del payload["data"]["externalUrl"]
+            payload["request"] = request
+
+            def runner(args, **kwargs):
+                return subprocess.CompletedProcess(args, 0, json.dumps(payload), "")
+
+            with self.assertRaises(ConfluenceReadError):
+                fetch_page(PAGE_URL, runner=runner)
+
     def test_fetch_page_uses_read_only_full_markdown_command(self):
         calls = []
 
@@ -48,6 +77,8 @@ class ConfluenceAdapterTests(unittest.TestCase):
                     "--body-only",
                     "--output-file",
                     output_file,
+                    "--site",
+                    "example.atlassian.net",
                 ],
                 {
                     "shell": False,

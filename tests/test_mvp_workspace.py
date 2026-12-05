@@ -1,5 +1,7 @@
 import asyncio
+import json
 import unittest
+from types import SimpleNamespace
 
 from bt_mvp.gui import DemoAgent
 from bt_mvp.workspace import Workspace, parse_agent_messages, render_workspace_report, spec_sections
@@ -45,14 +47,26 @@ class WorkspaceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(human.thread_id, critic_messages[0].thread_id)
         await workspace.close()
 
-    async def test_unaddressed_human_message_reaches_reviewers_not_synthesizer(self):
+    async def test_unaddressed_human_message_does_not_start_agents(self):
         workspace = make_workspace()
         workspace.post_human_message("What are we missing?")
         await workspace.wait_idle()
 
         agent_authors = {m.author for m in workspace.messages if m.author != "human"}
-        self.assertIn("architecture-specialist", agent_authors)
-        self.assertNotIn("synthesizer", agent_authors)
+        self.assertEqual(set(), agent_authors)
+        self.assertFalse(any(e["type"] == "agent_turn_started" for e in workspace.events))
+        await workspace.close()
+
+    async def test_unaddressed_reply_does_not_notify_previous_thread_agents(self):
+        workspace = make_workspace()
+        first = workspace._add_message("risk-reviewer", "comment", "Previous review")
+        workspace._add_message("architecture-specialist", "comment", "Earlier reply",
+                               thread_id=first.thread_id)
+        workspace.post_human_message("Note for the record", thread_id=first.thread_id)
+        await workspace.wait_idle()
+
+        self.assertEqual(["risk-reviewer", "architecture-specialist", "human"],
+                         [m.author for m in workspace.messages])
         await workspace.close()
 
     async def test_spec_edit_versions_and_triggers_reassessment(self):
@@ -125,6 +139,130 @@ class WorkspaceTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(any(m.author == "architecture-specialist" for m in workspace.messages))
         self.assertTrue(any(e["type"] == "agent_turn_failed" for e in workspace.events))
         await workspace.close()
+
+
+class PeerAgent:
+    def __init__(self, bodies):
+        self.bodies = bodies
+        self.prompts = []
+        self.started = asyncio.Event()
+        self.release = None
+
+    async def run_role(self, role_id, prompt, *, timeout_seconds, on_text=None):
+        self.prompts.append((role_id, prompt))
+        self.started.set()
+        if self.release is not None:
+            await self.release.wait()
+        bodies = self.bodies.get(role_id, ["Done."])
+        return SimpleNamespace(text=json.dumps({"messages": [
+            body if isinstance(body, dict) else {"kind": "comment", "body": body}
+            for body in bodies]}))
+
+
+class PeerCollaborationTests(unittest.IsolatedAsyncioTestCase):
+    def workspace(self, bodies):
+        backend = PeerAgent(bodies)
+        workspace = Workspace(backend, title="Peer review", markdown=SPEC, source={})
+        self.addAsyncCleanup(workspace.close)
+        return workspace, backend
+
+    async def test_peer_invitations_are_disabled_by_default(self):
+        workspace, _ = self.workspace({"risk-reviewer": ["@architecture-specialist thoughts?"]})
+        workspace._schedule("risk-reviewer", "initial")
+        await workspace.wait_idle()
+        self.assertFalse(workspace.snapshot()["peer_collaboration"])
+        self.assertEqual(["risk-reviewer"], [m.author for m in workspace.messages])
+
+    async def test_enabled_peer_reply_uses_the_same_thread_and_peer_prompt(self):
+        workspace, backend = self.workspace({
+            "risk-reviewer": ["@architecture-specialist thoughts?"]})
+        workspace.set_peer_collaboration(True, "human")
+        workspace._schedule("risk-reviewer", "initial")
+        await workspace.wait_idle()
+        self.assertEqual(["risk-reviewer", "architecture-specialist"],
+                         [m.author for m in workspace.messages])
+        first, reply = workspace.messages
+        self.assertEqual(first.thread_id, reply.thread_id)
+        self.assertEqual(first.id, reply.replies_to)
+        self.assertIn("risk-reviewer", backend.prompts[1][1])
+        self.assertNotIn("The human decision owner just wrote", backend.prompts[1][1])
+
+    async def test_human_directed_replies_stay_strict_even_when_enabled(self):
+        workspace, _ = self.workspace({
+            "risk-reviewer": ["@architecture-specialist what do you think?"]})
+        workspace.set_peer_collaboration(True, "human")
+        person = workspace.register_participant("Named reviewer")
+        workspace.post_human_message("Review this", participant_id=person.id,
+                                     recipients=["risk-reviewer"])
+        await workspace.wait_idle()
+        self.assertEqual([person.id, "risk-reviewer"],
+                         [m.author for m in workspace.messages])
+
+    async def test_peer_section_proposals_stay_in_the_invitation_thread(self):
+        workspace, backend = self.workspace({
+            "risk-reviewer": ["@implementation-specialist propose a measurable goal"]})
+        section = next(s for s in workspace.document.sections if s.heading == "Goals")
+        backend.bodies["implementation-specialist"] = [{
+            "kind": "proposal", "body": "Make the goal measurable.",
+            "suggestion": {"section_id": section.id, "base_digest": section.digest,
+                           "replacement": "## Goals\n\nBuild it and measure availability.\n\n"}}]
+        workspace.set_peer_collaboration(True, "human")
+        workspace._schedule("risk-reviewer", "initial")
+        await workspace.wait_idle()
+        first, reply = workspace.messages
+        self.assertIsNotNone(reply.suggestion)
+        self.assertEqual(first.thread_id, reply.thread_id)
+        self.assertEqual(first.id, reply.replies_to)
+
+    async def test_real_chain_stops_after_three_peer_hops(self):
+        workspace, _ = self.workspace({
+            "risk-reviewer": ["@architecture-specialist next"],
+            "architecture-specialist": ["@implementation-specialist next"],
+            "implementation-specialist": ["@independent-critic next"],
+            "independent-critic": ["@synthesizer should not be scheduled"],
+        })
+        workspace.set_peer_collaboration(True, "human")
+        workspace._schedule("risk-reviewer", "initial")
+        await workspace.wait_idle()
+        self.assertEqual(["risk-reviewer", "architecture-specialist",
+                          "implementation-specialist", "independent-critic"],
+                         [m.author for m in workspace.messages])
+
+    async def test_repeated_fanout_and_cycles_visit_each_agent_only_once(self):
+        workspace, _ = self.workspace({})
+        everyone = " ".join("@" + role for role in workspace.roles)
+        workspace.copilot.bodies = {role: [everyone] * 8 for role in workspace.roles}
+        workspace.set_peer_collaboration(True, "human")
+        workspace._schedule("risk-reviewer", "initial")
+        await workspace.wait_idle()
+        started = [e["participant"] for e in workspace.events if e["type"] == "agent_turn_started"]
+        self.assertEqual(set(workspace.roles), set(started))
+        self.assertEqual(len(workspace.roles), len(started))
+
+    async def test_code_mentions_do_not_invite_peers(self):
+        workspace, _ = self.workspace({"risk-reviewer": [
+            "`@architecture-specialist` and ``@independent-critic``\n\n"
+            "~~~text\n@synthesizer\n~~~\n\n"
+            "````text\n@coordinator-planner\n````\n\n"
+            "@implementation-specialist please review."]})
+        workspace.set_peer_collaboration(True, "human")
+        workspace._schedule("risk-reviewer", "initial")
+        await workspace.wait_idle()
+        self.assertEqual(["risk-reviewer", "implementation-specialist"],
+                         [m.author for m in workspace.messages])
+
+    async def test_disabling_stops_new_invitations_without_cancelling_running_turn(self):
+        workspace, backend = self.workspace({
+            "risk-reviewer": ["@architecture-specialist do not invite now"]})
+        backend.release = asyncio.Event()
+        workspace.set_peer_collaboration(True, "human")
+        workspace._schedule("risk-reviewer", "initial")
+        await backend.started.wait()
+        workspace.set_peer_collaboration(False, "human")
+        backend.release.set()
+        await workspace.wait_idle()
+        self.assertEqual(["risk-reviewer"], [m.author for m in workspace.messages])
+        self.assertFalse(any(e["type"] == "agent_turn_cancelled" for e in workspace.events))
 
 
 class ParserTests(unittest.TestCase):
@@ -235,7 +373,7 @@ class StaleEditTests(unittest.IsolatedAsyncioTestCase):
         workspace.start()
         await workspace.wait_idle()
         proposal = next(m for m in workspace.messages if m.edit)
-        workspace.edit_spec(SPEC + "\nhuman addition\n")
+        workspace.edit_spec(SPEC.replace("Build it.", "Build it. human addition"))
         with self.assertRaises(ValueError):
             workspace.resolve_edit(proposal.id, "applied")
         self.assertEqual("pending", proposal.edit_status)
@@ -330,36 +468,4 @@ class DemoFidelityTests(unittest.IsolatedAsyncioTestCase):
         summaries = [m for m in workspace.messages if m.kind == "summary"]
         self.assertTrue(summaries)
         self.assertEqual("synthesizer", summaries[0].author)
-        await workspace.close()
-
-class SeamlessRoutingTests(unittest.IsolatedAsyncioTestCase):
-    async def test_agent_mentions_trigger_addressed_agent(self):
-        workspace = make_workspace()
-        workspace.start()
-        await workspace.wait_idle()
-        workspace.start_debate_round()
-        await workspace.wait_idle()
-        challenges = [m for m in workspace.messages
-                      if m.kind == "challenge" and "independent-critic" in m.mentions]
-        self.assertTrue(challenges, "demo debate should mention the critic")
-        critic_msgs = [m for m in workspace.messages if m.author == "independent-critic"]
-        mention_threads = {m.thread_id for m in challenges}
-        in_thread = [m for m in critic_msgs if m.thread_id in mention_threads]
-        self.assertTrue(in_thread, "critic should respond in the challenge thread")
-        await workspace.close()
-
-    async def test_mention_depth_is_capped(self):
-        workspace = make_workspace()
-        chain_depth = workspace._MAX_MENTION_DEPTH
-        self.assertEqual(3, chain_depth)
-        await workspace.close()
-
-class MentionInCodeTests(unittest.IsolatedAsyncioTestCase):
-    async def test_mentions_inside_code_are_ignored(self):
-        workspace = make_workspace()
-        message = workspace._add_message("risk-reviewer", "comment",
-                                         "see `@independent-critic` and ```\n@synthesizer\n```")
-        self.assertEqual([], message.mentions)
-        real = workspace._add_message("risk-reviewer", "comment", "@independent-critic thoughts?")
-        self.assertEqual(["independent-critic"], real.mentions)
         await workspace.close()
