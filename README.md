@@ -240,7 +240,8 @@ dissent summary, and record the final decision. Everything streams live into the
 `/api/report` renders the full traceable record with spec-version digests.
 
 ```bash
-python -m pip install -r requirements.txt
+# Use the reviewed environment described above. Open the UI, then paste a page link:
+python -m bt_mvp.gui --store /private/path/workspace.json
 # offline demo (no Copilot needed), or:
 python -m bt_mvp.gui --demo --spec my-spec.md
 # real backend:
@@ -250,6 +251,39 @@ python -m bt_mvp.gui --page-url "https://example.atlassian.net/wiki/spaces/ENG/p
 Then open the printed localhost URL. The server defaults to 127.0.0.1, and state-changing
 endpoints require a workspace header so cross-site requests cannot drive the workspace. The
 `--demo` mode uses a scripted offline agent and never sends content anywhere.
+
+Without `--spec`, `--page-url` or an existing store, the opening screen accepts a
+Confluence page URL. **Open review** reads the page through the approved native
+reader and previews its title, version and character count. Explicitly allow
+Copilot processing, then choose **Start review** to launch the agents. Copilot
+does not start while entering or previewing a link; `--yes` does not bypass this
+browser confirmation. Errors leave the opening screen available to retry.
+If the reader reports a lossy Markdown conversion, the preview lists the
+reported omissions and requires a separate acknowledgment of an incomplete,
+text-only review. These limitations remain visible in the workspace, agent
+inputs, synthesis context and exported report; Confluence publishing is disabled.
+Warnings without a feature list remain incomplete imports, not lossless ones.
+Command-line imports still reject lossy conversions. Richer Confluence ingestion
+is not supplied by text-only mode.
+
+Choose **Rich review (read-only)** to review a classic Confluence page using one
+immutable published HTML snapshot instead of Markdown. Supported tables, spans,
+lists, tasks and allowlisted migration `cxhtml` content are normalized into shared
+human/model evidence. Preview reports coverage and native fidelity (which can be
+unknown); media and opaque/unsupported features remain explicit limitations,
+not reviewed content. A separate read-only/coverage acknowledgment is required
+alongside Copilot consent. Changing the URL/mode or cancelling invalidates preview.
+
+Rich reviews retain comments, exact quote anchors, discussion, decisions, textual
+suggestions and reports, but **Edit spec**, applying suggestions and **Publish**
+are disabled in both UI and server. Raw HTML/payloads stay only in the private
+store; restore validates its source, decoder and evidence identities without
+starting turns. Reports retain structured table relationships and coverage.
+Markdown remains the default and keeps its existing editing behavior. #65 remains
+open for qualified rich editing/round trips/publication, media resolution,
+additional payload representations and partial-document operations.
+An open review cannot be replaced by importing another link. Start a separate
+server/store for another review; existing command-line imports still work.
 
 Read the rendered spec by default; **Edit spec** opens Markdown with an inline version note.
 Select text and choose the floating **Comment on selection** button to open a composer

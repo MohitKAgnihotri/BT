@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 from datetime import datetime, timezone
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -137,6 +138,80 @@ class ConfluencePage:
     body_markdown: str
     lossy_conversion: bool
     retrieved_at: datetime
+    lost_features: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class ConfluenceRichPage:
+    source_url: str
+    page_id: str
+    title: str
+    content_type: str
+    version: str
+    body_html: str
+    retrieved_at: datetime
+    adapter_id: str
+    lossy_conversion: bool | None
+    lost_features: tuple[str, ...] = ()
+
+    @property
+    def source_sha256(self):
+        return hashlib.sha256(self.body_html.encode("utf-8")).hexdigest()
+
+
+def fetch_rich_page(page_url: str, *, runner=None) -> ConfluenceRichPage:
+    requested = _validate_page_url(page_url)
+    with tempfile.TemporaryDirectory(prefix="bt-confluence-rich-") as directory:
+        output = Path(directory) / "page.html"
+        command = ["twg", "confluence", "content", "get", requested,
+                   "--detail", "full", "--format", "html", "--body-only",
+                   "--output-file", str(output), "--include-metadata",
+                   "--site", urlsplit(requested).hostname, "-o", "json"]
+        command, native = _configured_native_command(command, runner, ConfluenceReadError)
+        try:
+            result = native(command, shell=False, capture_output=True, text=True,
+                            check=False, timeout=120)
+            if result.returncode:
+                raise ConfluenceReadError("Confluence rich page read failed")
+            envelope = json.loads(result.stdout)
+            if not isinstance(envelope, dict) or not isinstance(envelope.get("data"), dict):
+                raise ConfluenceReadError("Malformed rich page result")
+            data = envelope["data"]
+            body, metadata = data.get("body"), data.get("metadata")
+            if not isinstance(body, dict) or not isinstance(metadata, dict):
+                raise ConfluenceReadError("Malformed rich page metadata")
+            source = _validate_page_url(data.get("externalUrl", ""))
+            version = _version_string(metadata.get("version", data.get("version")))
+            if (data.get("type") != "page" or data.get("id") != _page_id_from_url(requested)
+                    or _page_id_from_url(source) != data.get("id")
+                    or _page_origin(source) != _page_origin(requested)
+                    or not version or not version.isascii() or not version.isdigit()
+                    or int(version) < 1 or not isinstance(data.get("title"), str)
+                    or not data["title"].strip() or body.get("format") != "html"
+                    or body.get("outputFile") != str(output)):
+                raise ConfluenceReadError("Incomplete or mismatched rich page identity/body")
+            fidelity = body.get("lossyConversion")
+            features = body.get("lostFeatures", [])
+            if (fidelity is not None and type(fidelity) is not bool
+                    or not isinstance(features, list)
+                    or any(not isinstance(f, str) or not f.strip() for f in features)):
+                raise ConfluenceReadError("Malformed rich page fidelity metadata")
+            if output.is_symlink() or not output.is_file():
+                raise ConfluenceReadError("Invalid rich page output")
+            with output.open("rb") as stream:
+                raw = stream.read(1_048_577)
+            if len(raw) > 1_048_576:
+                raise ConfluenceReadError("Rich HTML resource limit exceeded")
+            html = raw.decode("utf-8")
+            if not html.strip():
+                raise ConfluenceReadError("Empty rich page body")
+            return ConfluenceRichPage(
+                source, data["id"], data["title"], "page", version, html,
+                datetime.now(timezone.utc), "twg:confluence-content-get:html-v1",
+                True if features else fidelity, tuple(features))
+        except (OSError, UnicodeError, subprocess.TimeoutExpired, json.JSONDecodeError,
+                TypeError, KeyError) as exc:
+            raise ConfluenceReadError("Confluence rich page result unavailable or malformed") from None
 
 
 def _allowed_confluence_hosts() -> tuple[str, ...]:
@@ -228,6 +303,7 @@ def fetch_page(
     page_url: str,
     *,
     runner: Callable[..., subprocess.CompletedProcess[str]] | None = None,
+    allow_lossy: bool = False,
 ) -> ConfluencePage:
     requested_url = _validate_page_url(page_url)
     with tempfile.TemporaryDirectory(prefix="bt-confluence-") as output_directory:
@@ -281,9 +357,12 @@ def fetch_page(
         lost_features = body.get("lostFeatures", [])
         if lost_features is None:
             lost_features = []
-        if not isinstance(lost_features, list):
+        if (not isinstance(lost_features, list)
+                or any(not isinstance(feature, str) or not feature.strip()
+                       for feature in lost_features)):
             raise ConfluenceReadError("Confluence returned malformed conversion metadata")
-        if lossy_conversion or lost_features:
+        lossy_conversion = lossy_conversion or bool(lost_features)
+        if lossy_conversion and allow_lossy is not True:
             raise ConfluenceReadError("Confluence page Markdown conversion was lossy")
 
         if "outputFile" in body:
@@ -337,4 +416,5 @@ def fetch_page(
         body_markdown=body_markdown,
         lossy_conversion=lossy_conversion,
         retrieved_at=datetime.now(timezone.utc),
+        lost_features=tuple(lost_features),
     )

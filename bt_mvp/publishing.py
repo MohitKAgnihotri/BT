@@ -56,6 +56,7 @@ def _supported(node):
 
 
 def bind_source(workspace, page):
+    workspace._require_editable()
     if (str(workspace.source.get("version")) != page.published_version
             or workspace.source.get("page_id") != page.page_id
             or workspace.source.get("url") != page.source_url):
@@ -143,6 +144,10 @@ class Publisher:
         self._lock = asyncio.Lock()
 
     def _binding(self, workspace):
+        if workspace.document_kind == "rich":
+            raise PublishUnsupported("Rich review is read-only and cannot publish to Confluence")
+        if workspace.source.get("text_only"):
+            raise PublishUnsupported("Text-only reviews cannot publish to Confluence")
         binding = workspace.source_binding
         if workspace.source.get("demo") or not binding or any(workspace.source.get(k) != binding[k]
                               for k in ("url", "page_id", "version")):

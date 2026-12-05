@@ -29,6 +29,9 @@ def prose_text(markdown: str) -> str:
 
 
 def render_document(document) -> list[dict]:
+    if getattr(document, "kind", None) == "rich":
+        from .rich_rendering import render_rich_document
+        return render_rich_document(document)
     return [{"section_id": s.id, "order": s.order, "html": render_fragment(
         document.markdown[s.start:s.end])[0], "text": s.text}
         for s in document.sections]

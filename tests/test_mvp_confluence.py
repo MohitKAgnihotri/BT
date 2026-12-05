@@ -23,6 +23,91 @@ def load_page_fixture():
 
 
 class ConfluenceAdapterTests(unittest.TestCase):
+    def test_rich_page_reads_one_published_html_snapshot(self):
+        from bt_mvp.confluence import fetch_rich_page
+        calls = []
+
+        def runner(args, **kwargs):
+            output = Path(args[args.index("--output-file") + 1])
+            calls.append(output)
+            self.assertEqual("html", args[args.index("--format") + 1])
+            self.assertEqual("example.atlassian.net", args[args.index("--site") + 1])
+            self.assertNotIn("--draft", args)
+            self.assertEqual(120, kwargs["timeout"])
+            output.write_bytes(b"<p>Exact\r\nbody</p>")
+            payload = load_page_fixture()
+            payload["data"]["body"] = {"format": "html", "outputFile": str(output)}
+            return subprocess.CompletedProcess(args, 0, json.dumps(payload), "")
+
+        page = fetch_rich_page(PAGE_URL, runner=runner)
+        self.assertEqual("<p>Exact\r\nbody</p>", page.body_html)
+        self.assertIsNone(page.lossy_conversion)
+        self.assertEqual("7", page.version)
+        self.assertEqual(1, len(calls))
+        self.assertFalse(calls[0].exists())
+        self.assertEqual(hashlib.sha256(page.body_html.encode()).hexdigest(), page.source_sha256)
+
+    def test_rich_page_rejects_identity_body_and_size_failures(self):
+        from bt_mvp.confluence import fetch_rich_page
+        changes = [
+            lambda d: d.update(id="999"),
+            lambda d: d.update(type="live_doc"),
+            lambda d: d.update(externalUrl=PAGE_URL.replace("example.", "other.")),
+            lambda d: d.update(metadata={"version": {"number": 0}}),
+            lambda d: d.update(metadata=[]),
+            lambda d: d["body"].update(outputFile="/unrequested"),
+            lambda d: d["body"].update(lossyConversion="false"),
+            lambda d: d["body"].update(lostFeatures=[None]),
+        ]
+        for change in changes + [None]:
+            paths = []
+
+            def runner(args, **kwargs):
+                output = Path(args[args.index("--output-file") + 1])
+                paths.append(output)
+                output.write_bytes(b"x" * (1_048_577 if change is None else 20))
+                payload = load_page_fixture()
+                payload["data"]["body"] = {"format": "html", "outputFile": str(output)}
+                change and change(payload["data"])
+                return subprocess.CompletedProcess(args, 0, json.dumps(payload), "PRIVATE")
+
+            with self.subTest(change=change), self.assertRaises(ConfluenceReadError) as raised:
+                fetch_rich_page(PAGE_URL, runner=runner)
+            self.assertNotIn("PRIVATE", str(raised.exception))
+            self.assertFalse(paths[0].exists())
+
+    def test_lossy_markdown_requires_opt_in_and_retains_reported_omissions(self):
+        for flag, features in ((True, ["media", "macro:nested-table"]),
+                               (False, ["media"]), (True, [])):
+            with self.subTest(flag=flag, features=features):
+                payload = load_page_fixture()
+                payload["data"]["body"].update(lossyConversion=flag, lostFeatures=features)
+
+                def runner(args, **kwargs):
+                    return subprocess.CompletedProcess(args, 0, json.dumps(payload), "")
+
+                with self.assertRaises(ConfluenceReadError):
+                    fetch_page(PAGE_URL, runner=runner)
+                try:
+                    page = fetch_page(PAGE_URL, runner=runner, allow_lossy=True)
+                except (ConfluenceReadError, TypeError) as error:
+                    self.fail(f"Explicit limited import must preserve converted text: {error}")
+                self.assertEqual("# Design review\n\nA sample page body.", page.body_markdown)
+                self.assertTrue(page.lossy_conversion)
+                self.assertEqual(tuple(features), page.lost_features)
+
+    def test_lossy_opt_in_does_not_accept_malformed_feature_metadata(self):
+        for features in ("media", [None], [""], [{"feature": "media"}]):
+            with self.subTest(features=features):
+                payload = load_page_fixture()
+                payload["data"]["body"].update(lossyConversion=True, lostFeatures=features)
+
+                def runner(args, **kwargs):
+                    return subprocess.CompletedProcess(args, 0, json.dumps(payload), "")
+
+                with self.assertRaises(ConfluenceReadError):
+                    fetch_page(PAGE_URL, runner=runner, allow_lossy=True)
+
     def test_native_live_document_without_external_url_uses_explicit_site_and_echoed_request(self):
         payload = load_page_fixture()
         payload["data"]["type"] = "live_doc"

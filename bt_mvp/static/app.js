@@ -17,6 +17,10 @@ let decisionVersion = null;
 let preparation = null;
 let preparing = false;
 let savingSpec = false;
+let importPreview = null;
+let importSequence = 0;
+let invalidation = Promise.resolve();
+let importInvalidating = false;
 const filters = {active: "Open"};
 const el = id => document.getElementById(id);
 const safely = fn => async event => {
@@ -24,7 +28,9 @@ const safely = fn => async event => {
   const submitter = event?.submitter;
   if (submitter) submitter.disabled = true;
   try { showError(""); await fn(event); } catch (error) { showError(error.message); }
-  finally { if (submitter) submitter.disabled = false; }
+  finally {
+    if (submitter) submitter.disabled = submitter.id === "import-open" && importInvalidating;
+  }
 };
 async function refresh() {
   const sequence = ++refreshSequence;
@@ -33,10 +39,50 @@ async function refresh() {
   state = snapshot;
   render();
 }
+function textOnlyWarning(features = []) {
+  return "Text-only review: Markdown conversion is incomplete. Some content or structure " +
+    "may be missing or changed; this is not a full-page review. " +
+    "Confluence publishing is disabled. Reported omissions: " +
+    (features.length ? features.join(", ") : "not specified by the reader.");
+}
+function richWarning(coverage = [], fidelity = null, features = []) {
+  const counts = {};
+  for (const item of coverage) counts[item.classification] = (counts[item.classification] || 0) + 1;
+  return "Rich read-only review: editing, applying suggestions and publishing are disabled. " +
+    "Coverage describes the retrieved export, not the complete source page. " +
+    "Media metadata is not media content. Fidelity: " +
+    (fidelity === null ? "unknown" : fidelity ? "native conversion warnings" : "native reports no conversion loss") +
+    ". Coverage entries: " + Object.entries(counts).map(([k, v]) => `${k}: ${v}`).join(", ") +
+    (features.length ? ". Native warnings: " + features.join(", ") : "");
+}
 function render() {
+  const opening = Boolean(state.needs_import);
+  el("open-page").hidden = !opening;
+  document.querySelector("main").hidden = opening;
+  document.querySelector(".workspace-actions").hidden = opening;
+  el("publish-availability").hidden = opening;
+  el("publish-status").hidden = opening;
+  const rich = state.document?.kind === "rich";
+  el("source-warning").hidden = opening || (!state.source?.text_only && !rich);
+  el("spec-version").hidden = opening;
+  if (opening) {
+    el("title").textContent = "BT workspace";
+    el("import-consent").hidden = state.demo;
+    el("allow-copilot").required = !state.demo;
+    el("import-disclosure").textContent = state.demo ?
+      "Offline demo: replies are scripted. No page content is sent to Copilot." :
+      "This sends the page and discussion to Copilot under your account policy. " +
+      "It uses Copilot capacity and starts the initial reviews.";
+    return;
+  }
   el("save-spec").disabled = savingSpec;
+  el("source-warning").textContent = rich ?
+    richWarning(state.document.evidence.coverage, state.document.evidence.source.fidelity,
+      state.document.evidence.source.lost_features) :
+    state.source.text_only ? textOnlyWarning(state.source.lost_features) : "";
   el("decision-toggle").disabled = savingSpec;
-  el("edit-toggle").disabled = savingSpec;
+  el("edit-toggle").disabled = savingSpec || state.capabilities?.edit_spec === false;
+  el("edit-toggle").title = rich ? "Rich source is read-only" : "";
   el("title").textContent = state.title;
   el("spec-version").textContent = `v${state.spec.version}` + (state.decision ?
     ` · ${state.decision.outcome}${state.decision_current ? "" : " (older version)"}` : "");
@@ -56,7 +102,11 @@ function render() {
   const allowed = state.publishing_available && state.decision_current &&
     state.decision.outcome === "accept" && state.publish_receipt?.status !== "unknown";
   el("publish-toggle").disabled = !allowed || preparing;
-  el("publish-availability").textContent = !state.publishing_available ?
+  el("publish-availability").textContent = rich ?
+    "Rich review is read-only: discuss, decide or export; source edits and publishing are disabled." :
+    state.source.text_only ?
+    "Text-only review: Confluence publishing is disabled because conversion is incomplete." :
+    !state.publishing_available ?
     "Local/demo or legacy import: export the report; publication requires a fresh Confluence import." :
     !allowed ? "Publishing requires a current-version Accept decision and no unknown publication." :
     "Publish prepares a preview; only your explicit confirmation writes to Confluence.";
@@ -69,9 +119,96 @@ function render() {
     el("publish").replaceChildren(node("p", "Spec or decision changed. Prepare a new publication preview."));
   }
 }
+function clearImport() {
+  importPreview = null;
+  el("import-preview").hidden = true;
+  el("allow-copilot").checked = false;
+  el("accept-text-only").checked = false;
+  el("accept-rich-review").checked = false;
+}
+async function invalidateImport() {
+  const sequence = ++importSequence;
+  importInvalidating = true;
+  clearImport();
+  el("import-open").disabled = true;
+  invalidation = invalidation.catch(() => {}).then(() =>
+    request("/api/import/preview", {method: "DELETE"}));
+  try { await invalidation; }
+  finally {
+    if (sequence === importSequence) {
+      importInvalidating = false;
+      el("import-open").disabled = false;
+    }
+  }
+}
+el("import-form").onsubmit = safely(async () => {
+  const sequence = importSequence + 1;
+  await invalidateImport();
+  if (sequence !== importSequence) return;
+  const url = el("confluence-url").value.trim();
+  const mode = el("review-mode").value;
+  el("confluence-url").disabled = true;
+  el("review-mode").disabled = true;
+  el("import-open").disabled = true;
+  el("import-status").textContent = "Reading page and checking its source version...";
+  try {
+    const result = await request("/api/import/preview", {method: "POST",
+      body: JSON.stringify({url, mode})});
+    if (sequence !== importSequence || url !== el("confluence-url").value.trim() ||
+        mode !== el("review-mode").value) return;
+    importPreview = result;
+    el("import-title").textContent = importPreview.title;
+    el("import-source").textContent = importPreview.source_url;
+    el("import-details").textContent =
+      `Version ${importPreview.version ?? "unavailable"} · ${importPreview.characters} characters`;
+    el("import-limits").hidden = !importPreview.text_only;
+    el("accept-text-only").required = Boolean(importPreview.text_only);
+    el("import-warning").textContent = importPreview.text_only ?
+      textOnlyWarning(importPreview.lost_features) : "";
+    el("rich-limits").hidden = mode !== "rich";
+    el("accept-rich-review").required = mode === "rich";
+    el("rich-coverage").textContent = mode === "rich" ?
+      richWarning(importPreview.coverage, importPreview.fidelity, importPreview.lost_features) : "";
+    el("import-preview").hidden = false;
+  } finally {
+    el("confluence-url").disabled = false;
+    el("review-mode").disabled = false;
+    el("import-open").disabled = false;
+    el("import-status").textContent = "";
+  }
+});
+el("confluence-url").oninput = safely(invalidateImport);
+el("review-mode").onchange = safely(invalidateImport);
+el("import-cancel").onclick = safely(async () => {
+  await invalidateImport();
+  el("confluence-url").focus();
+});
+el("import-preview").onsubmit = safely(async () => {
+  if (!importPreview) throw new Error("Open a page preview first");
+  el("import-open").disabled = true;
+  el("confluence-url").disabled = true;
+  el("review-mode").disabled = true;
+  el("import-cancel").disabled = true;
+  el("import-status").textContent = "Starting review...";
+  try {
+    await request("/api/import/confirm", {method: "POST", body: JSON.stringify({
+      preview_id: importPreview.preview_id, allow_copilot: el("allow-copilot").checked,
+      accept_text_only: el("accept-text-only").checked,
+      accept_rich_review: el("accept-rich-review").checked
+    })});
+    await boot();
+  } finally {
+    el("import-open").disabled = false;
+    el("confluence-url").disabled = false;
+    el("review-mode").disabled = false;
+    el("import-cancel").disabled = false;
+    el("import-status").textContent = "";
+  }
+});
 function publishBasis() { return JSON.stringify([state.spec.digest, state.decision]); }
 configureDiscussion(refresh);
 function setEditing(value) {
+  if (value && state.capabilities?.edit_spec === false) return;
   el("edit-pane").hidden = !value;
   el("document").hidden = value;
   el("edit-toggle").hidden = value;
@@ -265,13 +402,15 @@ el("report").onclick = safely(async () => {
 });
 el("token-form").querySelector("form").onsubmit = safely(async () => {
   sessionStorage.setItem("bt-token", el("token").value);
-  await refresh();
+  if (events) events.close();
+  events = null;
+  await boot();
   el("token-form").hidden = true;
   el("token").value = "";
-  if (events) events.close();
-  boot();
 });
-function boot() {
+async function boot() {
+  await refresh();
+  if (state.needs_import) return;
   events = connectEvents(snapshot => {++refreshSequence; resetTurns(); state = snapshot; render();},
     event => {
       updateTurn(event);
@@ -279,4 +418,4 @@ function boot() {
         refresh().catch(error => showError(error.message));
     });
 }
-boot();
+boot().catch(error => showError(error.message));

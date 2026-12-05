@@ -72,6 +72,13 @@ class NativeFixture:
 
 
 class PublishingTests(unittest.IsolatedAsyncioTestCase):
+    async def test_text_only_source_cannot_publish_even_with_a_binding_and_accept_decision(self):
+        self.workspace.source.update(text_only=True, lost_features=["media"])
+        self.assertFalse(self.workspace.snapshot()["publishing_available"])
+        with self.assertRaises(PublishUnsupported):
+            await self.publisher.prepare(self.workspace)
+        self.assertEqual([], self.native.writes)
+
     def setUp(self):
         self.native = NativeFixture()
         self.clock = 100
