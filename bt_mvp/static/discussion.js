@@ -1,5 +1,5 @@
 import {request, showError} from "./api.js";
-import {focusAnchor} from "./document.js";
+import {focusAnchor, activeThread} from "./document.js";
 import {renderDiff} from "./history.js";
 
 const turns = new Map();
@@ -242,6 +242,7 @@ export function renderDiscussion(state, filters) {
   for (const thread of state.threads.filter(predicates[filters.active])) {
     const card = node("section", undefined, "thread" + (thread.outdated ? " outdated" : ""));
     card.dataset.thread = thread.id;
+    card.classList.toggle("source-active", activeThread() === thread.id);
     const section = state.document.sections.find(s => s.id === thread.anchor?.section_id);
     const label = thread.anchor?.quote || section?.heading || thread.section || "General";
     const messages = state.messages.filter(m => m.thread_id === thread.id);
@@ -251,7 +252,7 @@ export function renderDiscussion(state, filters) {
     const heading = node("div", undefined, "thread-head");
     const anchorButton = button(label, () => {
       if (thread.outdated) showError(`Outdated anchor from spec v${thread.anchor?.version || "unknown"}: ${label}`);
-      else if (thread.anchor) focusAnchor(thread.anchor);
+      else if (thread.anchor) focusAnchor(thread.anchor, thread.id);
     });
     anchorButton.classList.add("anchor-button");
     const content = node("div", undefined, "thread-content");

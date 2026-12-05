@@ -60,6 +60,132 @@ async def make_client(test_case):
 
 
 class BrowserImportApiTests(unittest.IsolatedAsyncioTestCase):
+    async def test_image_consent_is_strict_and_provider_waits(self):
+        from tests.test_mvp_rich_document import rich_page
+        with patch("bt_mvp.gui.fetch_rich_page", return_value=rich_page()), \
+             patch("bt_mvp.rich_media.acquire_images", side_effect=AssertionError("no binaries")):
+            for value in (None, "true", 1):
+                response = await self.client.post("/api/import/preview", json={
+                    "url": self.url, "mode": "rich", "retrieve_images": value},
+                    headers=self.headers)
+                self.assertEqual(400, response.status)
+            for body in ({"url": self.url, "mode": "rich"},
+                         {"url": self.url, "mode": "rich", "retrieve_images": False}):
+                response = await self.client.post("/api/import/preview", json=body,
+                                                  headers=self.headers)
+                self.assertEqual(200, response.status)
+        self.factory.assert_not_called()
+
+    async def test_discard_waits_for_writing_worker(self):
+        import threading
+        from bt_mvp.rich_media import AssetStage
+        from tests.test_mvp_rich_document import rich_page
+        from bt_mvp.rich_document import normalize_rich_page
+        stage = AssetStage()
+        self.addCleanup(stage.discard)
+        started, release = threading.Event(), threading.Event()
+        def reader(url, **kwargs):
+            started.set()
+            release.wait(5)
+            (stage.root / "writer-finished").write_text("done")
+            page = rich_page()
+            return page, normalize_rich_page(page), stage
+        with patch("bt_mvp.gui._read_rich_page", side_effect=reader):
+            pending = asyncio.create_task(self.client.post("/api/import/preview", json={
+                "url": self.url, "mode": "rich", "retrieve_images": True}, headers=self.headers))
+            try:
+                self.assertTrue(await asyncio.to_thread(started.wait, 3))
+                invalidated = await asyncio.wait_for(self.client.delete(
+                    "/api/import/preview", headers=self.headers), 1)
+                self.assertEqual(200, invalidated.status)
+                self.assertTrue(stage.root.exists())
+            finally:
+                release.set()
+            response = await pending
+            self.assertEqual(409, response.status)
+        self.assertFalse(stage.root.exists())
+        self.factory.assert_not_called()
+
+    async def test_asset_endpoint_requires_header_and_current_manifest_membership(self):
+        import tempfile
+        from pathlib import Path
+        from PIL import Image
+        from bt_mvp.workspace import Workspace
+        from bt_mvp.rich_media import RichAsset, verify_image
+        from bt_mvp.rich_document import normalize_rich_page
+        from tests.test_mvp_rich_document import rich_page
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            image = root / "test.png"
+            Image.new("RGB", (4, 3), "red").save(image)
+            mime, width, height, size, digest = verify_image(image)
+            image.rename(root / digest)
+            (root / digest).chmod(0o600)
+            page = rich_page('<p>Text</p><img data-id="file1" alt="Diagram">')
+            document = normalize_rich_page(page)
+            asset = RichAsset(document.nodes[1].id, "file1", digest, "att1", "2",
+                              "current-at-import", mime, width, height, size, digest,
+                              "Diagram", "", "verified", "Verified")
+            workspace = Workspace(self.backend, title="Media", source={}, rich_document=
+                                  normalize_rich_page(page, assets=(asset,)), asset_root=root)
+            self.addAsyncCleanup(workspace.close)
+            async with TestClient(TestServer(make_app(workspace, token="test-policy"))) as client:
+                path = "/api/assets/" + digest
+                self.assertEqual(403, (await client.get(path)).status)
+                self.assertEqual(403, (await client.get(path + "?token=test-policy")).status)
+                headers = {"x-bt-workspace": "test-policy"}
+                response = await client.get(path, headers=headers)
+                self.assertEqual(200, response.status)
+                self.assertEqual("image/png", response.headers["Content-Type"])
+                self.assertEqual("nosniff", response.headers["X-Content-Type-Options"])
+                self.assertEqual((root / digest).read_bytes(), await response.read())
+                for missing in ("not-a-digest", "a" * 64):
+                    self.assertEqual(404, (await client.get(
+                        "/api/assets/" + missing, headers=headers)).status)
+
+    async def test_failed_snapshot_rolls_back_only_newly_adopted_assets(self):
+        import tempfile
+        from pathlib import Path
+        from PIL import Image
+        from bt_mvp.rich_media import AssetStage, RichAsset, verify_image
+        from bt_mvp.rich_document import normalize_rich_page
+        from tests.test_mvp_rich_document import rich_page
+        for preexisting in (False, True):
+            with self.subTest(preexisting=preexisting), tempfile.TemporaryDirectory() as directory:
+                stage = AssetStage()
+                self.addCleanup(stage.discard)
+                image = stage.root / "source.png"
+                Image.new("RGB", (4, 3), "red").save(image)
+                mime, width, height, size, digest = verify_image(image)
+                image.rename(stage.root / digest)
+                stage.files[digest] = stage.root / digest
+                page = rich_page('<p>Text</p><img data-id="file1" alt="Diagram">')
+                document = normalize_rich_page(page)
+                asset = RichAsset(document.nodes[1].id, "file1", digest, "att1", "2",
+                                  "current-at-import", mime, width, height, size, digest,
+                                  "Diagram", "", "verified", "Verified")
+                document = normalize_rich_page(page, assets=(asset,))
+                store = Path(directory) / "workspace.json"
+                store.write_text('{"retained":"existing store"}')
+                root = Path(str(store) + ".assets")
+                if preexisting:
+                    root.mkdir()
+                    (root / digest).write_bytes((stage.root / digest).read_bytes())
+                    (root / digest).chmod(0o600)
+                async with TestClient(TestServer(make_app(None, store_path=str(store)))) as client:
+                    with patch("bt_mvp.gui._read_rich_page", return_value=(page, document, stage)):
+                        preview = await (await client.post("/api/import/preview", json={
+                            "url": self.url, "mode": "rich", "retrieve_images": True},
+                            headers=self.headers)).json()
+                    with patch("bt_mvp.workspace.save_workspace", side_effect=OSError("disk")):
+                        response = await client.post("/api/import/confirm", json={
+                            "preview_id": preview["preview_id"], "allow_copilot": True,
+                            "accept_rich_review": True}, headers=self.headers)
+                    self.assertEqual(503, response.status)
+                    self.assertEqual('{"retained":"existing store"}', store.read_text())
+                    self.assertEqual(preexisting, (root / digest).exists())
+                    self.assertFalse(stage.root.exists())
+
     async def test_rich_preview_consent_invalidation_and_readonly_api(self):
         from tests.test_mvp_rich_document import rich_page
         with patch("bt_mvp.gui.fetch_rich_page", return_value=rich_page()), \

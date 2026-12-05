@@ -270,17 +270,54 @@ Choose **Rich review (read-only)** to review a classic Confluence page using one
 immutable published HTML snapshot instead of Markdown. Supported tables, spans,
 lists, tasks and allowlisted migration `cxhtml` content are normalized into shared
 human/model evidence. Preview reports coverage and native fidelity (which can be
-unknown); media and opaque/unsupported features remain explicit limitations,
-not reviewed content. A separate read-only/coverage acknowledgment is required
-alongside Copilot consent. Changing the URL/mode or cancelling invalidates preview.
+unknown). New reviews use rich-v2: a scoped light document canvas, bounded
+colours/alignment/widths, table column groups and cell geometry, panels, expands,
+declared code languages, status labels and validated one/two/three-column layouts.
+Native storage-format task lists retain read-only state and body text. Supported static
+macro bodies are info, note, warning, tip, panel, expand, code and one unambiguous
+page-properties (`details`) rich-text body. Storage-format status badges retain
+their labels and allowlisted colour/style parameters without executing macros.
+Editor-only placeholders are excluded from published/rendered/model evidence;
+their original guidance remains in the immutable private source HTML.
+Dynamic/plugin results and unsupported presentation remain located coverage limitations.
+This is not an exact native Confluence renderer.
+Rich-v2 evidence losslessly shares repeated coverage reasons through
+`coverage_reason_table`; each item's `reason_ref` selects its full reason.
+Node identities, locations, classifications and content remain explicit, and
+the 512 KiB serialized model-evidence limit is unchanged.
+
+**Retrieve referenced images** is a separate, initially unchecked rich-only
+choice. Without it, preview never downloads images. Retrieval uses only the
+approved native Confluence client and unambiguous owning-page/file-ID matches,
+pinning attachment versions and verifying static PNG/JPEG/WebP bytes with Pillow.
+Limits are 20 references, 8 MiB each, 32 MiB total, 20 megapixels each and
+40 megapixels total; native operations time out after at most 120 seconds and
+image acquisition after 180 seconds overall. SVG, external images and embeds
+are not fetched; downloaded animations are rejected. Denied, ambiguous, changed or oversized images
+remain explicit unavailable evidence. Attachment identity is **current at import**,
+not proof that the image belonged to the historical page version.
+
+**Visible to people; image contents not reviewed by AI.** The text-only provider
+receives image metadata, alt/caption text and coverage, never image bytes.
+Verified images load through authenticated local blob URLs and offer a
+keyboard-accessible larger view. A separate read-only/coverage acknowledgment is
+required alongside Copilot consent. Changing URL/mode/image consent or cancelling
+invalidates the preview; an invalidated writer finishes before its staging
+directory is discarded.
 
 Rich reviews retain comments, exact quote anchors, discussion, decisions, textual
 suggestions and reports, but **Edit spec**, applying suggestions and **Publish**
 are disabled in both UI and server. Raw HTML/payloads stay only in the private
 store; restore validates its source, decoder and evidence identities without
-starting turns. Reports retain structured table relationships and coverage.
+starting turns or fetching images again. Rich-v2 uses private format-4 snapshots;
+verified content-addressed image files live beside the store at `<store>.assets`
+(0700 directory, 0600 files). Keep that directory with its JSON snapshot:
+missing/tampered files refuse restore rather than silently fetching replacements.
+Without a persistent store, assets belong to the server's temporary lifetime.
+Existing rich-v1/format-3 reviews keep their reader, digest and evidence without
+automatic migration. Reports retain table relationships, image metadata and coverage.
 Markdown remains the default and keeps its existing editing behavior. #65 remains
-open for qualified rich editing/round trips/publication, media resolution,
+open for qualified rich editing/round trips/publication, broader media resolution,
 additional payload representations and partial-document operations.
 An open review cannot be replaced by importing another link. Start a separate
 server/store for another review; existing command-line imports still work.
@@ -313,7 +350,11 @@ images never load externally, and code stays literal. Collapse/expand a thread
 without losing its reply draft, recipients or message type; its collapsed state
 survives live refreshes and filter changes in the current browser session.
 The sidebar follows document position; click a
-quote/section header to scroll to and highlight it. Open, Resolved, Outdated and Needs-you
+quote/section header to scroll to and highlight it. Quote navigation uses the
+validated codepoint range, including repeated text/emoji, opens enclosing expands
+and scrolls wide tables locally. The highlight and associated thread remain
+active until replaced or dismissed with Escape; obsolete anchors never attach
+to another matching string. Open, Resolved, Outdated and Needs-you
 filters retain all history. Changed/deleted sections mark old anchors outdated.
 **Resolve thread** sits beside **Reply**, with **Reopen thread** available in the
 Resolved filter; the actions also remain at the top of each thread.

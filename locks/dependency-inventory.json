@@ -316,6 +316,22 @@
         "license_evidence_status": "recorded"
       },
       {
+        "name": "pillow",
+        "version": "13.0.0",
+        "modes": ["runtime", "dev"],
+        "wheel_filename": "pillow-13.0.0-cp313-cp313-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl",
+        "wheel_sha256": "5f56499c1a74d2b862beb0c33b8016f99d095858455df9d21583bbbc1c15b582",
+        "source": "https://files.pythonhosted.org/packages/ef/fe/f5cdaa2d1c4086e757430f368c271a58ee29cfe7378e7ae7b9d964015c25/pillow-13.0.0-cp313-cp313-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl",
+        "license_expression": "MIT-CMU",
+        "notices": [
+          {
+            "filename": "pillow-13.0.0.dist-info/licenses/LICENSE",
+            "sha256": "dda12a98c1979cf3d94df1cff45d27a4cb3f04a60c76f76902ac54cac03ec0ce"
+          }
+        ],
+        "license_evidence_status": "recorded"
+      },
+      {
         "name": "playwright",
         "version": "1.65.3",
         "modes": [
@@ -883,6 +899,22 @@
           {
             "filename": "multidict-7.2.1.dist-info/licenses/LICENSE",
             "sha256": "2e4be5fc6c4c72a466fcb665d726e049a6891981fe536c4f04b6366749461d23"
+          }
+        ],
+        "license_evidence_status": "recorded"
+      },
+      {
+        "name": "pillow",
+        "version": "13.0.0",
+        "modes": ["runtime", "dev"],
+        "wheel_filename": "pillow-13.0.0-cp314-cp314-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl",
+        "wheel_sha256": "e91c2b1cbeae768c98752e67e717e283d68dae45717b41f2d91eaee648e37b7d",
+        "source": "https://files.pythonhosted.org/packages/1d/f2/1371707ce438ba9a43f9d24089828494ec6f9396e28cd7903aa704dd6306/pillow-13.0.0-cp314-cp314-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl",
+        "license_expression": "MIT-CMU",
+        "notices": [
+          {
+            "filename": "pillow-13.0.0.dist-info/licenses/LICENSE",
+            "sha256": "dda12a98c1979cf3d94df1cff45d27a4cb3f04a60c76f76902ac54cac03ec0ce"
           }
         ],
         "license_evidence_status": "recorded"

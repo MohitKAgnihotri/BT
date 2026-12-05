@@ -3,9 +3,13 @@ import argparse
 import asyncio
 from dataclasses import dataclass, asdict
 import json
+import hashlib
 import os
 from pathlib import Path
+import re
 import sys
+import tempfile
+import time
 import uuid
 
 from aiohttp import web
@@ -13,6 +17,7 @@ from aiohttp import web
 from bt_mvp.confluence import ConfluenceReadError, fetch_page, fetch_draft, fetch_rich_page
 from bt_mvp.rich_document import normalize_rich_page, RichDocument
 from bt_mvp.rich_rendering import validate_rich_document
+from bt_mvp.rich_media import AssetStage
 from bt_mvp.demo import DemoAgent
 from bt_mvp.copilot import CopilotError
 from bt_mvp.publishing import Publisher, bind_source
@@ -34,13 +39,26 @@ class ImportPreview:
     page: object
     publication_source: object
     rich_document: RichDocument | None
+    asset_stage: AssetStage | None = None
 
 
-def _read_rich_page(url):
+def _read_rich_page(url, *, retrieve_images=False):
     page = fetch_rich_page(url)
     document = normalize_rich_page(page)
     validate_rich_document(document)
-    return page, document
+    stage = None
+    try:
+        if retrieve_images:
+            from bt_mvp.rich_media import acquire_images
+            stage = AssetStage()
+            assets = acquire_images(page, document, stage=stage, deadline=time.monotonic() + 180)
+            document = normalize_rich_page(page, assets=assets)
+            validate_rich_document(document)
+        return page, document, stage
+    except BaseException:
+        if stage:
+            stage.discard()
+        raise
 
 
 def create_workspace(markdown, *, title, source, copilot):
@@ -75,6 +93,9 @@ def make_app(workspace, *, token=None, extra_hosts=None, publisher=None,
     import_lock = asyncio.Lock()
     provider = None
     backend = None
+    generation = 0
+    workers = set()
+    ephemeral_assets = None
 
     def current_workspace():
         return session["workspace"]
@@ -92,7 +113,8 @@ def make_app(workspace, *, token=None, extra_hosts=None, publisher=None,
         response.headers["Referrer-Policy"] = "no-referrer"
         response.headers["Content-Security-Policy"] = (
             "default-src 'self'; script-src 'self'; style-src 'self'; "
-            "img-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; "
+            "style-src-attr 'unsafe-inline'; img-src blob:; "
+            "frame-src 'none'; object-src 'none'; base-uri 'none'; "
             "frame-ancestors 'none'")
         return response
 
@@ -112,6 +134,31 @@ def make_app(workspace, *, token=None, extra_hosts=None, publisher=None,
         if name not in _ASSETS:
             raise web.HTTPNotFound()
         return web.FileResponse(_STATIC / name)
+
+    async def image_asset(request):
+        if request.headers.get(AUTH_HEADER) != (token or "1"):
+            return web.json_response({"error": "missing workspace header"}, status=403)
+        asset_id = request.match_info["asset_id"]
+        current = current_workspace()
+        if (not re.fullmatch(r"[a-f0-9]{64}", asset_id) or current is None
+                or current.document_kind != "rich" or current.asset_root is None):
+            raise web.HTTPNotFound()
+        member = next((a for a in current.document.assets
+                       if a.asset_id == asset_id and a.status == "verified"), None)
+        if member is None:
+            raise web.HTTPNotFound()
+        path = current.asset_root / asset_id
+        try:
+            if (current.asset_root.is_symlink() or path.is_symlink()
+                    or not path.is_file() or path.stat().st_size != member.size_bytes):
+                raise ValueError()
+            raw = path.read_bytes()
+            if hashlib.sha256(raw).hexdigest() != asset_id:
+                raise ValueError()
+        except (OSError, ValueError):
+            return web.json_response({"error": "Stored image unavailable or changed"}, status=404)
+        return web.Response(body=raw, content_type=member.mime_type,
+                            headers={"Cache-Control": "private, no-store"})
 
     async def state(request):
         if token and not authorized(request):
@@ -154,49 +201,106 @@ def make_app(workspace, *, token=None, extra_hosts=None, publisher=None,
             current.unsubscribe(queue)
         return response
 
+    def invalidate_preview():
+        nonlocal preview, generation
+        generation += 1
+        if preview and preview.asset_stage:
+            preview.asset_stage.discard()
+        preview = None
+
+    async def preview_page(request):
+        nonlocal preview
+        if not authorized(request):
+            return web.json_response({"error": "missing workspace header"}, status=403)
+        async with import_lock:
+            if current_workspace() is not None:
+                return web.json_response({"error": "A review is already open; it cannot be replaced"},
+                                         status=409)
+            invalidate_preview()
+            if request.method == "DELETE":
+                return web.json_response({"ok": True})
+            selected_generation = generation
+        result = None
+        try:
+            data = await request.json()
+            if not isinstance(data, dict):
+                raise ValueError("JSON body must be an object")
+            if not isinstance(data.get("url"), str):
+                raise ValueError("Provide a Confluence page URL")
+            mode = data.get("mode", "markdown")
+            if mode not in ("markdown", "rich"):
+                raise ValueError("Review mode must be markdown or rich")
+            retrieve = data.get("retrieve_images", False)
+            if type(retrieve) is not bool:
+                raise ValueError("Image retrieval consent must be boolean")
+            if retrieve and mode != "rich":
+                raise ValueError("Image retrieval is available only in rich review")
+            worker = asyncio.create_task(asyncio.to_thread(
+                _read_rich_page, data["url"], retrieve_images=retrieve) if mode == "rich" else
+                asyncio.to_thread(_read_page, data["url"], include_html=not demo, allow_lossy=True))
+            workers.add(worker)
+
+            def finished(task):
+                workers.discard(task)
+                if not task.cancelled() and task.exception() is None:
+                    result = task.result()
+                    if mode == "rich" and selected_generation != generation and result[2]:
+                        result[2].discard()
+            worker.add_done_callback(finished)
+            try:
+                result = await asyncio.shield(worker)
+            except asyncio.CancelledError:
+                if selected_generation == generation:
+                    invalidate_preview()
+                raise
+            async with import_lock:
+                if (selected_generation != generation or current_workspace() is not None
+                        or request.transport is None or request.transport.is_closing()):
+                    if mode == "rich" and result[2]:
+                        result[2].discard()
+                    return web.json_response({"error": "Page preview changed; load again"}, status=409)
+                page = result[0]
+                document = result[1] if mode == "rich" else None
+                preview = ImportPreview(uuid.uuid4().hex, mode, page,
+                                        result[1] if mode == "markdown" else None,
+                                        document, result[2] if mode == "rich" else None)
+                payload = {"preview_id": preview.preview_id, "mode": mode, "title": page.title,
+                           "source_url": page.source_url, "version": page.version,
+                           "lost_features": page.lost_features, "type": page.content_type}
+                if mode == "rich":
+                    payload.update(read_only=True, fidelity=page.lossy_conversion,
+                                   characters=sum(len(s.text) for s in document.sections),
+                                   coverage=[asdict(c) for c in document.coverage],
+                                   retrieve_images=retrieve)
+                else:
+                    payload.update(characters=len(page.body_markdown), text_only=page.lossy_conversion)
+                return web.json_response(payload)
+        except asyncio.CancelledError:
+            if selected_generation == generation:
+                invalidate_preview()
+            if result is not None and mode == "rich" and result[2]:
+                result[2].discard()
+            raise
+        except (ValueError, ConfluenceReadError) as exc:
+            return web.json_response({"error": str(exc)}, status=400)
+        except OSError:
+            return web.json_response({"error": "Native page read or storage unavailable"}, status=503)
+
     async def import_page(request):
-        nonlocal preview, provider, backend
+        nonlocal preview, provider, backend, ephemeral_assets
         if not authorized(request):
             return web.json_response({"error": "missing workspace header"}, status=403)
         async with import_lock:
             if current_workspace() is not None:
                 return web.json_response(
                     {"error": "A review is already open; it cannot be replaced"}, status=409)
-            if request.method == "DELETE":
-                preview = None
-                return web.json_response({"ok": True})
+            newly_adopted = ()
+            imported = None
+            adoption_attempted = False
             try:
                 data = await request.json()
                 if not isinstance(data, dict):
                     raise ValueError("JSON body must be an object")
-                if request.path.endswith("/preview"):
-                    preview = None
-                    if not isinstance(data.get("url"), str):
-                        raise ValueError("Provide a Confluence page URL")
-                    mode = data.get("mode", "markdown")
-                    if mode not in ("markdown", "rich"):
-                        raise ValueError("Review mode must be markdown or rich")
-                    if mode == "rich":
-                        page, document = await asyncio.to_thread(_read_rich_page, data["url"])
-                        preview = ImportPreview(uuid.uuid4().hex, mode, page, None, document)
-                        return web.json_response({
-                            "preview_id": preview.preview_id, "mode": "rich", "read_only": True,
-                            "title": page.title, "source_url": page.source_url, "version": page.version,
-                            "characters": sum(len(s.text) for s in document.sections), "type": "page",
-                            "fidelity": page.lossy_conversion, "lost_features": page.lost_features,
-                            "coverage": [asdict(c) for c in document.coverage],
-                        })
-                    page, html = await asyncio.to_thread(
-                        _read_page, data["url"], include_html=not demo, allow_lossy=True)
-                    preview_id = uuid.uuid4().hex
-                    preview = ImportPreview(preview_id, mode, page, html, None)
-                    return web.json_response({
-                        "preview_id": preview_id, "mode": mode, "title": page.title,
-                        "source_url": page.source_url, "version": page.version,
-                        "characters": len(page.body_markdown), "type": page.content_type,
-                        "text_only": page.lossy_conversion,
-                        "lost_features": list(page.lost_features),
-                    })
                 if preview is None or data.get("preview_id") != preview.preview_id:
                     return web.json_response(
                         {"error": "Page preview changed; load the page again"}, status=409)
@@ -216,8 +320,17 @@ def make_app(workspace, *, token=None, extra_hosts=None, publisher=None,
                         client = CopilotAcpClient()
                         backend = await client.__aenter__()
                         provider = client
+                asset_root = Path(str(store_path) + ".assets") if store_path else None
+                if preview.asset_stage:
+                    adoption_attempted = True
+                    if asset_root is None:
+                        if ephemeral_assets is None:
+                            ephemeral_assets = tempfile.TemporaryDirectory(prefix="bt-workspace-assets-")
+                        asset_root = Path(ephemeral_assets.name)
+                    newly_adopted = preview.asset_stage.adopt(asset_root,
+                                                              preview.rich_document.assets)
                 imported = (Workspace(backend, title=page.title, source={},
-                                      rich_document=preview.rich_document)
+                                      rich_document=preview.rich_document, asset_root=asset_root)
                             if preview.mode == "rich" else
                             create_workspace(page.body_markdown, title=page.title,
                                              source=_page_source(page), copilot=backend))
@@ -229,7 +342,7 @@ def make_app(workspace, *, token=None, extra_hosts=None, publisher=None,
                 if store_path:
                     imported._persist()
                 session["workspace"] = imported
-                preview = None
+                invalidate_preview()
                 imported.start()
                 return web.json_response({"ok": True})
             except (ValueError, ConfluenceReadError) as exc:
@@ -238,14 +351,27 @@ def make_app(workspace, *, token=None, extra_hosts=None, publisher=None,
                 return web.json_response(
                     {"error": "Could not open the review; check native approval, "
                               "authentication and workspace storage"}, status=503)
+            finally:
+                if imported is not current_workspace():
+                    if imported is not None:
+                        await imported.close()
+                    for path in newly_adopted:
+                        path.unlink(missing_ok=True)
+                    if adoption_attempted:
+                        invalidate_preview()
 
     async def cleanup(app):
+        invalidate_preview()
+        if workers:
+            await asyncio.wait(tuple(workers), timeout=305)
         if workspace is None:
             current = current_workspace()
             if current is not None:
                 await current.close()
             if provider is not None:
                 await provider.__aexit__(None, None, None)
+        if ephemeral_assets is not None:
+            ephemeral_assets.cleanup()
 
     app.on_cleanup.append(cleanup)
     app.router.add_get("/", index)
@@ -253,8 +379,9 @@ def make_app(workspace, *, token=None, extra_hosts=None, publisher=None,
     app.router.add_get("/api/state", state)
     app.router.add_get("/api/events", events)
     app.router.add_get("/api/report", report)
-    app.router.add_post("/api/import/preview", import_page)
-    app.router.add_delete("/api/import/preview", import_page)
+    app.router.add_get("/api/assets/{asset_id}", image_asset)
+    app.router.add_post("/api/import/preview", preview_page)
+    app.router.add_delete("/api/import/preview", preview_page)
     app.router.add_post("/api/import/confirm", import_page)
     register_routes(app, current_workspace, authorized, publisher=publisher)
     return app

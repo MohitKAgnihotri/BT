@@ -628,6 +628,9 @@ multidict==7.2.1 \
     #   -c locks/runtime-py313-linux-x86_64.txt
     #   aiohttp
     #   yarl
+pillow==13.0.0 \
+    --hash=sha256:5f56499c1a74d2b862beb0c33b8016f99d095858455df9d21583bbbc1c15b582
+    # via -r requirements.txt
 playwright==1.65.3 \
     --hash=sha256:2456d6192714c6ac74157beb1db37e37d760b7da087ccdd9cdd265fda3000542 \
     --hash=sha256:3d74faa13cd55a6021c79ec9c2c8e9dbc42d0189d0da33934b62ecee4c5b9ca1 \

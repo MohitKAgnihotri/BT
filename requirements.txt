@@ -6,3 +6,4 @@ aiohttp>=3.9,<4
 markdown-it-py>=3,<4
 bleach>=6,<7
 beautifulsoup4>=4.12,<5
+Pillow==13.0.0

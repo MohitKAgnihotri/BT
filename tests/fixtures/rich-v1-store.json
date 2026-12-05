@@ -1,0 +1,683 @@
+{
+  "private": {
+    "source": {
+      "source_url": "https://example.atlassian.net/wiki/spaces/ENG/pages/12345/Design",
+      "page_id": "12345",
+      "title": "Design",
+      "content_type": "page",
+      "version": "7",
+      "body_html": "<h1>Review</h1><p>A <strong>small</strong> document.</p><table><tr><th>One</th></tr><tr><td>Cell</td></tr></table>",
+      "retrieved_at": "2026-01-01T00:00:00+00:00",
+      "adapter_id": "twg:confluence-content-get:html-v1",
+      "lossy_conversion": null,
+      "lost_features": []
+    },
+    "source_sha256": "a6a3b4917c226aae08029cc1b5d8835fd2024ea0f9679c01189ae6e68d586525",
+    "normalizer_version": "rich-v1",
+    "nodes": [
+      {
+        "id": "r-ae7142c5d2bdc9244a85cc92",
+        "kind": "h1",
+        "text": "",
+        "attrs": [],
+        "children": [
+          {
+            "id": "r-5afa26b65797bfdaa1d22691",
+            "kind": "text",
+            "text": "Review",
+            "attrs": [],
+            "children": [],
+            "source_path": [
+              "0",
+              "0"
+            ]
+          }
+        ],
+        "source_path": [
+          "0"
+        ]
+      },
+      {
+        "id": "r-ce15290d23378afaf09d1e51",
+        "kind": "p",
+        "text": "",
+        "attrs": [],
+        "children": [
+          {
+            "id": "r-8da0f63d9e9ddd6a646e2f45",
+            "kind": "text",
+            "text": "A ",
+            "attrs": [],
+            "children": [],
+            "source_path": [
+              "1",
+              "0"
+            ]
+          },
+          {
+            "id": "r-3c8c7bdeb703f8d2ed3e9964",
+            "kind": "strong",
+            "text": "",
+            "attrs": [],
+            "children": [
+              {
+                "id": "r-7cb2df8174c4c95279a07b3b",
+                "kind": "text",
+                "text": "small",
+                "attrs": [],
+                "children": [],
+                "source_path": [
+                  "1",
+                  "1",
+                  "0"
+                ]
+              }
+            ],
+            "source_path": [
+              "1",
+              "1"
+            ]
+          },
+          {
+            "id": "r-9cab9aca3fb8733e7eb95b15",
+            "kind": "text",
+            "text": " document.",
+            "attrs": [],
+            "children": [],
+            "source_path": [
+              "1",
+              "2"
+            ]
+          }
+        ],
+        "source_path": [
+          "1"
+        ]
+      },
+      {
+        "id": "r-f4375153e3411a63c6ce3852",
+        "kind": "table",
+        "text": "",
+        "attrs": [],
+        "children": [
+          {
+            "id": "r-5ee1cf26b14defd5a20b5922",
+            "kind": "tr",
+            "text": "",
+            "attrs": [],
+            "children": [
+              {
+                "id": "r-a0cf5f470c822b75b8b82e24",
+                "kind": "th",
+                "text": "",
+                "attrs": [
+                  [
+                    "colspan",
+                    1
+                  ],
+                  [
+                    "rowspan",
+                    1
+                  ]
+                ],
+                "children": [
+                  {
+                    "id": "r-bdb8f8f8a913465e096d08bd",
+                    "kind": "text",
+                    "text": "One",
+                    "attrs": [],
+                    "children": [],
+                    "source_path": [
+                      "2",
+                      "0",
+                      "0",
+                      "0"
+                    ]
+                  }
+                ],
+                "source_path": [
+                  "2",
+                  "0",
+                  "0"
+                ]
+              }
+            ],
+            "source_path": [
+              "2",
+              "0"
+            ]
+          },
+          {
+            "id": "r-840b11441c6f54162aeba287",
+            "kind": "tr",
+            "text": "",
+            "attrs": [],
+            "children": [
+              {
+                "id": "r-e8cd9ae2bd4d274f96e4f5c9",
+                "kind": "td",
+                "text": "",
+                "attrs": [
+                  [
+                    "colspan",
+                    1
+                  ],
+                  [
+                    "rowspan",
+                    1
+                  ]
+                ],
+                "children": [
+                  {
+                    "id": "r-7616dfa396015736376a6328",
+                    "kind": "text",
+                    "text": "Cell",
+                    "attrs": [],
+                    "children": [],
+                    "source_path": [
+                      "2",
+                      "1",
+                      "0",
+                      "0"
+                    ]
+                  }
+                ],
+                "source_path": [
+                  "2",
+                  "1",
+                  "0"
+                ]
+              }
+            ],
+            "source_path": [
+              "2",
+              "1"
+            ]
+          }
+        ],
+        "source_path": [
+          "2"
+        ]
+      }
+    ],
+    "coverage": [
+      {
+        "node_id": "r-5afa26b65797bfdaa1d22691",
+        "classification": "represented",
+        "reason": "Supported read-only content",
+        "source_path": [
+          "0",
+          "0"
+        ]
+      },
+      {
+        "node_id": "r-ae7142c5d2bdc9244a85cc92",
+        "classification": "represented",
+        "reason": "Supported read-only content",
+        "source_path": [
+          "0"
+        ]
+      },
+      {
+        "node_id": "r-8da0f63d9e9ddd6a646e2f45",
+        "classification": "represented",
+        "reason": "Supported read-only content",
+        "source_path": [
+          "1",
+          "0"
+        ]
+      },
+      {
+        "node_id": "r-7cb2df8174c4c95279a07b3b",
+        "classification": "represented",
+        "reason": "Supported read-only content",
+        "source_path": [
+          "1",
+          "1",
+          "0"
+        ]
+      },
+      {
+        "node_id": "r-3c8c7bdeb703f8d2ed3e9964",
+        "classification": "represented",
+        "reason": "Supported read-only content",
+        "source_path": [
+          "1",
+          "1"
+        ]
+      },
+      {
+        "node_id": "r-9cab9aca3fb8733e7eb95b15",
+        "classification": "represented",
+        "reason": "Supported read-only content",
+        "source_path": [
+          "1",
+          "2"
+        ]
+      },
+      {
+        "node_id": "r-ce15290d23378afaf09d1e51",
+        "classification": "represented",
+        "reason": "Supported read-only content",
+        "source_path": [
+          "1"
+        ]
+      },
+      {
+        "node_id": "r-bdb8f8f8a913465e096d08bd",
+        "classification": "represented",
+        "reason": "Supported read-only content",
+        "source_path": [
+          "2",
+          "0",
+          "0",
+          "0"
+        ]
+      },
+      {
+        "node_id": "r-a0cf5f470c822b75b8b82e24",
+        "classification": "represented",
+        "reason": "Supported read-only content",
+        "source_path": [
+          "2",
+          "0",
+          "0"
+        ]
+      },
+      {
+        "node_id": "r-5ee1cf26b14defd5a20b5922",
+        "classification": "represented",
+        "reason": "Supported read-only content",
+        "source_path": [
+          "2",
+          "0"
+        ]
+      },
+      {
+        "node_id": "r-7616dfa396015736376a6328",
+        "classification": "represented",
+        "reason": "Supported read-only content",
+        "source_path": [
+          "2",
+          "1",
+          "0",
+          "0"
+        ]
+      },
+      {
+        "node_id": "r-e8cd9ae2bd4d274f96e4f5c9",
+        "classification": "represented",
+        "reason": "Supported read-only content",
+        "source_path": [
+          "2",
+          "1",
+          "0"
+        ]
+      },
+      {
+        "node_id": "r-840b11441c6f54162aeba287",
+        "classification": "represented",
+        "reason": "Supported read-only content",
+        "source_path": [
+          "2",
+          "1"
+        ]
+      },
+      {
+        "node_id": "r-f4375153e3411a63c6ce3852",
+        "classification": "represented",
+        "reason": "Supported read-only content",
+        "source_path": [
+          "2"
+        ]
+      }
+    ],
+    "digest": "585c2fb88c2273240c5025d7d9e77364d3e2664ba7b1f048b3658751cc562114"
+  },
+  "public": {
+    "format": "rich-v1",
+    "digest": "585c2fb88c2273240c5025d7d9e77364d3e2664ba7b1f048b3658751cc562114",
+    "source": {
+      "url": "https://example.atlassian.net/wiki/spaces/ENG/pages/12345/Design",
+      "page_id": "12345",
+      "version": "7",
+      "sha256": "a6a3b4917c226aae08029cc1b5d8835fd2024ea0f9679c01189ae6e68d586525",
+      "title": "Design",
+      "fidelity": null,
+      "lost_features": []
+    },
+    "sections": [
+      {
+        "id": "s-r-ae7142c5d2bdc9244a85cc92",
+        "heading": "Review",
+        "digest": "aa69798fc04c35723b7e4a46bac42065bf92ec0a0af0aac1059bcd222b6e5fd5"
+      }
+    ],
+    "nodes": [
+      {
+        "id": "r-ae7142c5d2bdc9244a85cc92",
+        "kind": "h1",
+        "text": "",
+        "attrs": [],
+        "children": [
+          {
+            "id": "r-5afa26b65797bfdaa1d22691",
+            "kind": "text",
+            "text": "Review",
+            "attrs": [],
+            "children": [],
+            "source_path": [
+              "0",
+              "0"
+            ]
+          }
+        ],
+        "source_path": [
+          "0"
+        ]
+      },
+      {
+        "id": "r-ce15290d23378afaf09d1e51",
+        "kind": "p",
+        "text": "",
+        "attrs": [],
+        "children": [
+          {
+            "id": "r-8da0f63d9e9ddd6a646e2f45",
+            "kind": "text",
+            "text": "A ",
+            "attrs": [],
+            "children": [],
+            "source_path": [
+              "1",
+              "0"
+            ]
+          },
+          {
+            "id": "r-3c8c7bdeb703f8d2ed3e9964",
+            "kind": "strong",
+            "text": "",
+            "attrs": [],
+            "children": [
+              {
+                "id": "r-7cb2df8174c4c95279a07b3b",
+                "kind": "text",
+                "text": "small",
+                "attrs": [],
+                "children": [],
+                "source_path": [
+                  "1",
+                  "1",
+                  "0"
+                ]
+              }
+            ],
+            "source_path": [
+              "1",
+              "1"
+            ]
+          },
+          {
+            "id": "r-9cab9aca3fb8733e7eb95b15",
+            "kind": "text",
+            "text": " document.",
+            "attrs": [],
+            "children": [],
+            "source_path": [
+              "1",
+              "2"
+            ]
+          }
+        ],
+        "source_path": [
+          "1"
+        ]
+      },
+      {
+        "id": "r-f4375153e3411a63c6ce3852",
+        "kind": "table",
+        "text": "",
+        "attrs": [],
+        "children": [
+          {
+            "id": "r-5ee1cf26b14defd5a20b5922",
+            "kind": "tr",
+            "text": "",
+            "attrs": [],
+            "children": [
+              {
+                "id": "r-a0cf5f470c822b75b8b82e24",
+                "kind": "th",
+                "text": "",
+                "attrs": [
+                  [
+                    "colspan",
+                    1
+                  ],
+                  [
+                    "rowspan",
+                    1
+                  ]
+                ],
+                "children": [
+                  {
+                    "id": "r-bdb8f8f8a913465e096d08bd",
+                    "kind": "text",
+                    "text": "One",
+                    "attrs": [],
+                    "children": [],
+                    "source_path": [
+                      "2",
+                      "0",
+                      "0",
+                      "0"
+                    ]
+                  }
+                ],
+                "source_path": [
+                  "2",
+                  "0",
+                  "0"
+                ]
+              }
+            ],
+            "source_path": [
+              "2",
+              "0"
+            ]
+          },
+          {
+            "id": "r-840b11441c6f54162aeba287",
+            "kind": "tr",
+            "text": "",
+            "attrs": [],
+            "children": [
+              {
+                "id": "r-e8cd9ae2bd4d274f96e4f5c9",
+                "kind": "td",
+                "text": "",
+                "attrs": [
+                  [
+                    "colspan",
+                    1
+                  ],
+                  [
+                    "rowspan",
+                    1
+                  ]
+                ],
+                "children": [
+                  {
+                    "id": "r-7616dfa396015736376a6328",
+                    "kind": "text",
+                    "text": "Cell",
+                    "attrs": [],
+                    "children": [],
+                    "source_path": [
+                      "2",
+                      "1",
+                      "0",
+                      "0"
+                    ]
+                  }
+                ],
+                "source_path": [
+                  "2",
+                  "1",
+                  "0"
+                ]
+              }
+            ],
+            "source_path": [
+              "2",
+              "1"
+            ]
+          }
+        ],
+        "source_path": [
+          "2"
+        ]
+      }
+    ],
+    "coverage": [
+      {
+        "node_id": "r-5afa26b65797bfdaa1d22691",
+        "classification": "represented",
+        "reason": "Supported read-only content",
+        "source_path": [
+          "0",
+          "0"
+        ]
+      },
+      {
+        "node_id": "r-ae7142c5d2bdc9244a85cc92",
+        "classification": "represented",
+        "reason": "Supported read-only content",
+        "source_path": [
+          "0"
+        ]
+      },
+      {
+        "node_id": "r-8da0f63d9e9ddd6a646e2f45",
+        "classification": "represented",
+        "reason": "Supported read-only content",
+        "source_path": [
+          "1",
+          "0"
+        ]
+      },
+      {
+        "node_id": "r-7cb2df8174c4c95279a07b3b",
+        "classification": "represented",
+        "reason": "Supported read-only content",
+        "source_path": [
+          "1",
+          "1",
+          "0"
+        ]
+      },
+      {
+        "node_id": "r-3c8c7bdeb703f8d2ed3e9964",
+        "classification": "represented",
+        "reason": "Supported read-only content",
+        "source_path": [
+          "1",
+          "1"
+        ]
+      },
+      {
+        "node_id": "r-9cab9aca3fb8733e7eb95b15",
+        "classification": "represented",
+        "reason": "Supported read-only content",
+        "source_path": [
+          "1",
+          "2"
+        ]
+      },
+      {
+        "node_id": "r-ce15290d23378afaf09d1e51",
+        "classification": "represented",
+        "reason": "Supported read-only content",
+        "source_path": [
+          "1"
+        ]
+      },
+      {
+        "node_id": "r-bdb8f8f8a913465e096d08bd",
+        "classification": "represented",
+        "reason": "Supported read-only content",
+        "source_path": [
+          "2",
+          "0",
+          "0",
+          "0"
+        ]
+      },
+      {
+        "node_id": "r-a0cf5f470c822b75b8b82e24",
+        "classification": "represented",
+        "reason": "Supported read-only content",
+        "source_path": [
+          "2",
+          "0",
+          "0"
+        ]
+      },
+      {
+        "node_id": "r-5ee1cf26b14defd5a20b5922",
+        "classification": "represented",
+        "reason": "Supported read-only content",
+        "source_path": [
+          "2",
+          "0"
+        ]
+      },
+      {
+        "node_id": "r-7616dfa396015736376a6328",
+        "classification": "represented",
+        "reason": "Supported read-only content",
+        "source_path": [
+          "2",
+          "1",
+          "0",
+          "0"
+        ]
+      },
+      {
+        "node_id": "r-e8cd9ae2bd4d274f96e4f5c9",
+        "classification": "represented",
+        "reason": "Supported read-only content",
+        "source_path": [
+          "2",
+          "1",
+          "0"
+        ]
+      },
+      {
+        "node_id": "r-840b11441c6f54162aeba287",
+        "classification": "represented",
+        "reason": "Supported read-only content",
+        "source_path": [
+          "2",
+          "1"
+        ]
+      },
+      {
+        "node_id": "r-f4375153e3411a63c6ce3852",
+        "classification": "represented",
+        "reason": "Supported read-only content",
+        "source_path": [
+          "2"
+        ]
+      }
+    ]
+  },
+  "rendered": [
+    {
+      "section_id": "s-r-ae7142c5d2bdc9244a85cc92",
+      "order": 0,
+      "html": "<h1>Review</h1><p>A <strong>small</strong> document.</p><table><tr><th colspan=\"1\" rowspan=\"1\">One</th></tr><tr><td colspan=\"1\" rowspan=\"1\">Cell</td></tr></table>",
+      "text": "ReviewA small document.OneCell"
+    }
+  ]
+}

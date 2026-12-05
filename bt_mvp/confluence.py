@@ -7,8 +7,9 @@ from pathlib import Path
 import re
 import subprocess
 import tempfile
+import time
 from typing import Callable
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, parse_qs
 
 from .executables import NativeExecutableError, verified_executable
 
@@ -159,8 +160,10 @@ class ConfluenceRichPage:
         return hashlib.sha256(self.body_html.encode("utf-8")).hexdigest()
 
 
-def fetch_rich_page(page_url: str, *, runner=None) -> ConfluenceRichPage:
+def fetch_rich_page(page_url: str, *, runner=None, timeout_seconds=120) -> ConfluenceRichPage:
     requested = _validate_page_url(page_url)
+    if not 0 < timeout_seconds <= 120:
+        raise ConfluenceReadError("Page read deadline exceeded")
     with tempfile.TemporaryDirectory(prefix="bt-confluence-rich-") as directory:
         output = Path(directory) / "page.html"
         command = ["twg", "confluence", "content", "get", requested,
@@ -170,7 +173,7 @@ def fetch_rich_page(page_url: str, *, runner=None) -> ConfluenceRichPage:
         command, native = _configured_native_command(command, runner, ConfluenceReadError)
         try:
             result = native(command, shell=False, capture_output=True, text=True,
-                            check=False, timeout=120)
+                            check=False, timeout=timeout_seconds)
             if result.returncode:
                 raise ConfluenceReadError("Confluence rich page read failed")
             envelope = json.loads(result.stdout)
@@ -180,7 +183,13 @@ def fetch_rich_page(page_url: str, *, runner=None) -> ConfluenceRichPage:
             body, metadata = data.get("body"), data.get("metadata")
             if not isinstance(body, dict) or not isinstance(metadata, dict):
                 raise ConfluenceReadError("Malformed rich page metadata")
-            source = _validate_page_url(data.get("externalUrl", ""))
+            external_url = data.get("externalUrl")
+            if external_url is None:
+                provenance = envelope.get("request")
+                if not isinstance(provenance, dict) or provenance.get("urlOrId") != requested:
+                    raise ConfluenceReadError("Confluence returned no matching request provenance")
+                external_url = requested
+            source = _validate_page_url(external_url)
             version = _version_string(metadata.get("version", data.get("version")))
             if (data.get("type") != "page" or data.get("id") != _page_id_from_url(requested)
                     or _page_id_from_url(source) != data.get("id")
@@ -212,6 +221,82 @@ def fetch_rich_page(page_url: str, *, runner=None) -> ConfluenceRichPage:
         except (OSError, UnicodeError, subprocess.TimeoutExpired, json.JSONDecodeError,
                 TypeError, KeyError) as exc:
             raise ConfluenceReadError("Confluence rich page result unavailable or malformed") from None
+
+
+def _attachment_json(command, *, timeout_seconds, runner):
+    command, native = _configured_native_command(
+        [*command, "-o", "json", "--output-summary", "none"], runner, ConfluenceReadError)
+    if not 0 < timeout_seconds <= 120:
+        raise ConfluenceReadError("Attachment acquisition deadline exceeded")
+    try:
+        result = native(command, shell=False, capture_output=True, text=True,
+                        check=False, timeout=timeout_seconds)
+        if result.returncode:
+            raise ConfluenceReadError("Native attachment read failed")
+        envelope = json.loads(result.stdout)
+        if (not isinstance(envelope, dict) or envelope.get("error")
+                or envelope.get("ok") is False or not isinstance(envelope.get("data"), dict)):
+            raise ConfluenceReadError("Malformed native attachment result")
+        return envelope["data"]
+    except (OSError, subprocess.TimeoutExpired, ValueError, TypeError):
+        raise ConfluenceReadError("Native attachment result unavailable or malformed") from None
+
+
+def fetch_attachment_metadata(page: ConfluenceRichPage, *, timeout_seconds=120,
+                              runner=None) -> tuple[dict, ...]:
+    source = _validate_page_url(page.source_url)
+    deadline = time.monotonic() + timeout_seconds
+    records, cursors = [], set()
+    cursor = None
+    for _ in range(40):
+        command = ["twg", "confluence", "content", "attachments", "list",
+                   "--id", page.page_id, "--limit", "25", "--site", urlsplit(source).hostname]
+        if cursor:
+            command.extend(["--cursor", cursor])
+        data = _attachment_json(command, timeout_seconds=min(120, deadline - time.monotonic()),
+                                runner=runner)
+        items = data.get("results")
+        links = data.get("_links", {})
+        if (not isinstance(items, list) or len(items) > 25
+                or any(not isinstance(item, dict) for item in items)
+                or not isinstance(links, dict)):
+            raise ConfluenceReadError("Malformed attachment listing")
+        records.extend(items)
+        next_link = links.get("next")
+        if not next_link:
+            return tuple(records)
+        if not isinstance(next_link, str):
+            raise ConfluenceReadError("Malformed attachment pagination")
+        values = parse_qs(urlsplit(next_link).query).get("cursor", [])
+        if len(values) != 1 or not values[0] or values[0] in cursors:
+            raise ConfluenceReadError("Incomplete attachment pagination")
+        cursor = values[0]
+        cursors.add(cursor)
+    raise ConfluenceReadError("Attachment pagination limit exceeded")
+
+
+def _attachment_command(operation, attachment_id, version, site):
+    if (not isinstance(attachment_id, str)
+            or not re.fullmatch(r"[A-Za-z0-9-]{1,128}", attachment_id)
+            or not isinstance(version, str) or not re.fullmatch(r"[1-9][0-9]{0,19}", version)
+            or not isinstance(site, str) or not _hostname_is_allowed(site)
+            or not re.fullmatch(r"[A-Za-z0-9.-]+", site)):
+        raise ConfluenceReadError("Invalid attachment identity")
+    return ["twg", "confluence", "content", "attachments", operation,
+            "--attachment-id", attachment_id, "--at-version", version, "--site", site]
+
+
+def read_attachment(attachment_id: str, version: str, *, site: str,
+                    timeout_seconds=120, runner=None) -> dict:
+    return _attachment_json(_attachment_command("get", attachment_id, version, site),
+                            timeout_seconds=timeout_seconds, runner=runner)
+
+
+def download_attachment(attachment_id: str, version: str, output: Path, *, site: str,
+                        timeout_seconds=120, runner=None) -> None:
+    command = _attachment_command("download", attachment_id, version, site)
+    _attachment_json([*command, "--out", str(output)],
+                     timeout_seconds=timeout_seconds, runner=runner)
 
 
 def _allowed_confluence_hosts() -> tuple[str, ...]:
