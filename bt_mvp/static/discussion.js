@@ -5,6 +5,7 @@ import {renderDiff} from "./history.js";
 const turns = new Map();
 const drafts = new Map();
 const posting = new Set();
+const collapsed = new Set();
 let refresh = () => {};
 export function configureDiscussion(callback) { refresh = callback; }
 const actor = () => sessionStorage.getItem("bt-participant") || "human";
@@ -162,6 +163,34 @@ export function agentControls(state, input, draft, changed = () => {}) {
 async function post(path, body) {
   return request(path, {method: "POST", body: JSON.stringify({...body, participant_id: actor()})});
 }
+function authorColor(id) {
+  let hue = 0;
+  for (const char of id) hue = (hue * 31 + char.charCodeAt(0)) % 360;
+  return `hsl(${hue}, 55%, 42%)`;
+}
+function messageBody(message, participants) {
+  const body = node("div", undefined, "message-body");
+  if (typeof message.html === "string") body.innerHTML = message.html;
+  else body.textContent = message.body;
+  const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT);
+  const textNodes = [];
+  while (walker.nextNode()) {
+    if (!walker.currentNode.parentElement.closest("code, pre, a"))
+      textNodes.push(walker.currentNode);
+  }
+  for (const text of textNodes) {
+    const fragment = document.createDocumentFragment();
+    let start = 0;
+    for (const match of text.data.matchAll(/@([a-z][a-z0-9-]*)/g)) {
+      if (!participants.some(p => p.id === match[1])) continue;
+      fragment.append(text.data.slice(start, match.index), node("span", match[0], "mention"));
+      start = match.index + match[0].length;
+    }
+    fragment.append(text.data.slice(start));
+    text.replaceWith(fragment);
+  }
+  return body;
+}
 function renderTyping() {
   document.querySelectorAll(".typing").forEach(el => el.remove());
   for (const turn of turns.values()) {
@@ -181,8 +210,12 @@ export function updateTurn(event) {
 export function renderDiscussion(state, filters) {
   const people = document.getElementById("participants");
   people.replaceChildren();
-  for (const p of state.participants)
-    people.append(node("span", `${p.name}${p.status !== "idle" ? " · " + p.status : ""}`, "status"));
+  for (const p of state.participants) {
+    const chip = node("span", `${p.name}${p.status !== "idle" ? " · " + p.status : ""}`,
+      `chip ${p.kind} ${p.status}`);
+    chip.style.borderColor = authorColor(p.id);
+    people.append(chip);
+  }
   const nav = document.getElementById("filters");
   nav.replaceChildren();
   const predicates = {
@@ -203,6 +236,9 @@ export function renderDiscussion(state, filters) {
     {name: active.dataset.draftField, start: active.selectionStart, end: active.selectionEnd,
       direction: active.selectionDirection, scroll: active.scrollTop} : null;
   container.replaceChildren();
+  if (!state.threads.some(predicates[filters.active]))
+    container.append(node("p", state.threads.length ? "No threads in this view." :
+      "No comments yet. Select text to start a discussion.", "empty"));
   for (const thread of state.threads.filter(predicates[filters.active])) {
     const card = node("section", undefined, "thread" + (thread.outdated ? " outdated" : ""));
     card.dataset.thread = thread.id;
@@ -212,19 +248,52 @@ export function renderDiscussion(state, filters) {
     const resolved = thread.status === "resolved";
     const changeStatus = () => post(`/api/threads/${thread.id}/status`,
       {status: resolved ? "open" : "resolved"});
-    card.append(button(label, () => {
+    const heading = node("div", undefined, "thread-head");
+    const anchorButton = button(label, () => {
       if (thread.outdated) showError(`Outdated anchor from spec v${thread.anchor?.version || "unknown"}: ${label}`);
       else if (thread.anchor) focusAnchor(thread.anchor);
-    }));
-    card.firstChild.classList.add("anchor-button");
-    card.append(node("div", `${thread.status}${thread.outdated ? " · outdated" : ""}`, "status"));
-    card.append(button(resolved ? "Reopen" : "Resolve", changeStatus));
+    });
+    anchorButton.classList.add("anchor-button");
+    const content = node("div", undefined, "thread-content");
+    content.id = `thread-content-${thread.id}`;
+    content.hidden = collapsed.has(thread.id);
+    const toggle = node("button");
+    toggle.type = "button";
+    toggle.className = "thread-toggle";
+    toggle.dataset.draftField = `${thread.id}-toggle`;
+    toggle.setAttribute("aria-controls", content.id);
+    const updateToggle = () => {
+      toggle.textContent = content.hidden ? "+" : "-";
+      toggle.setAttribute("aria-label", content.hidden ? "Expand thread" : "Collapse thread");
+      toggle.setAttribute("aria-expanded", String(!content.hidden));
+    };
+    toggle.onclick = () => {
+      content.hidden = !content.hidden;
+      if (content.hidden) collapsed.add(thread.id);
+      else collapsed.delete(thread.id);
+      updateToggle();
+    };
+    updateToggle();
+    heading.append(toggle, anchorButton);
+    card.append(heading, node("span", section?.heading || thread.section || "General", "section-badge"),
+      node("span", `${thread.status}${thread.outdated ? " · outdated" : ""}`, "status"),
+      button(resolved ? "Reopen" : "Resolve", changeStatus), content);
     for (const m of messages) {
-      const message = node("div", undefined, "message");
+      const person = state.participants.find(p => p.id === m.author);
+      const message = node("div", undefined,
+        `message kind-${m.kind}${person?.kind === "human" ? " author-human" : ""}`);
       message.dataset.message = m.id;
-      const author = state.participants.find(p => p.id === m.author)?.name || m.author;
-      message.append(node("div", `${author} · ${m.kind} · v${m.spec_version}`, "meta"),
-        node("p", m.body));
+      message.style.borderLeftColor = authorColor(m.author);
+      const author = person?.name || m.author;
+      const initials = (author.match(/[a-z0-9]+/gi) || ["?"]).slice(0, 2)
+        .map(word => word[0]).join("").toUpperCase();
+      const avatar = node("span", initials, "avatar");
+      avatar.setAttribute("aria-hidden", "true");
+      avatar.style.backgroundColor = authorColor(m.author);
+      const meta = node("div", undefined, "meta");
+      meta.append(avatar, node("strong", author), node("span", m.kind, "badge"),
+        node("span", `v${m.spec_version}`));
+      message.append(meta, messageBody(m, state.participants));
       if (state.participants.find(p => p.id === m.author)?.kind === "human" && m.mentions.length)
         message.append(node("div", "To: " + m.mentions.map(id =>
           state.participants.find(p => p.id === id)?.name || id).join(", "), "meta"));
@@ -247,7 +316,7 @@ export function renderDiscussion(state, filters) {
       } else if (m.edit) message.append(node("p", "Legacy whole-spec proposal: request a section suggestion.", "status"));
       if (m.kind === "question" && !m.answered && m.addressed_to.includes("human"))
         message.append(button("Mark answered", () => post(`/api/messages/${m.id}/answer`, {})));
-      card.append(message);
+      content.append(message);
     }
     const form = node("form");
     const input = node("textarea");
@@ -291,7 +360,7 @@ export function renderDiscussion(state, filters) {
         await refresh().catch(error => showError(error.message));
       }
     };
-    card.append(form);
+    content.append(form);
     container.append(card);
   }
   if (focused) {

@@ -42,6 +42,10 @@ function render() {
     ` · ${state.decision.outcome}${state.decision_current ? "" : " (older version)"}` : "");
   renderDocument(state);
   renderDiscussion(state, filters);
+  el("peer-collaboration").checked = Boolean(state.peer_collaboration);
+  el("collaboration-status").textContent = state.peer_collaboration ?
+    "On: future reviews and debate may invite peers and use extra Copilot turns. Directed replies stay selected-only." :
+    "Off: no automatic peer invitations. Enabling starts no turns; scheduled turns finish when disabled.";
   const signature = JSON.stringify(state.participants.filter(p => p.kind === "agent")
     .map(p => [p.id, p.name]));
   if (signature !== agentSignature) {
@@ -175,6 +179,18 @@ el("composer").onsubmit = safely(async () => {
   await refresh();
 });
 el("debate").onclick = safely(() => request("/api/debate", {method: "POST"}));
+el("peer-collaboration").onchange = safely(async () => {
+  const enabled = el("peer-collaboration").checked;
+  el("peer-collaboration").disabled = true;
+  try {
+    await request("/api/collaboration", {method: "POST", body: JSON.stringify({
+      enabled, participant_id: sessionStorage.getItem("bt-participant") || "human"})});
+    await refresh();
+  } finally {
+    el("peer-collaboration").disabled = false;
+    render();
+  }
+});
 el("synthesize").onclick = safely(() => request("/api/synthesize", {method: "POST"}));
 el("history-toggle").onclick = safely(() => showHistory(state));
 el("publish-toggle").onclick = safely(async () => {

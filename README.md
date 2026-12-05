@@ -187,6 +187,22 @@ Only selected agents respond; clear the selection to save a comment without an
 automatic reply. Unchecking a recipient overrides an `@mention` left in the text.
 Initial reviews, **Start debate round**, spec reassessment and
 **Synthesize** remain explicit workspace-wide actions.
+**Agent collaboration** is a saved, explicitly opt-in setting, off in new and
+older workspaces. Enabling it starts no work by itself. Subsequent initial reviews,
+debate rounds and spec reassessments can invite peers with `@role-id`; human-directed
+reply turns and synthesis do not start invitation chains. Peer replies stay in the
+same thread, use participant-aware prompts and ignore mentions inside inline,
+fenced or indented code. A chain stops after three peer hops and visits each agent
+at most once, bounding both cycles and fan-out. Existing queue limits still apply.
+Disabling stops new invitations; already scheduled turns finish. Peer turns use
+additional Copilot capacity, so enable this only when autonomous discussion is wanted.
+
+The workspace follows the system's light/dark theme. Agent presence chips show
+queued/thinking activity; message avatars and kind badges distinguish participants
+and findings. Message Markdown uses the same safe local renderer as the spec;
+images never load externally, and code stays literal. Collapse/expand a thread
+without losing its reply draft, recipients or message type; its collapsed state
+survives live refreshes and filter changes in the current browser session.
 The sidebar follows document position; click a
 quote/section header to scroll to and highlight it. Open, Resolved, Outdated and Needs-you
 filters retain all history. Changed/deleted sections mark old anchors outdated.

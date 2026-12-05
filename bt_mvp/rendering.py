@@ -22,6 +22,12 @@ def render_fragment(markdown: str) -> tuple[str, str]:
     return html, BeautifulSoup(html, "html.parser").get_text().replace("\r\n", "\n")
 
 
+def prose_text(markdown: str) -> str:
+    return " ".join(child.content if child.type == "text" else " "
+                    for token in _PARSER.parse(markdown) if token.type == "inline"
+                    for child in token.children or [])
+
+
 def render_document(document) -> list[dict]:
     return [{"section_id": s.id, "order": s.order, "html": render_fragment(
         document.markdown[s.start:s.end])[0], "text": s.text}

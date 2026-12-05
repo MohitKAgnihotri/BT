@@ -35,7 +35,7 @@ def mutation(method):
         if self._pending_events is not None:
             return method(self, *args, **kwargs)
         names = ("specs", "document", "threads", "messages", "decision", "participants",
-                 "publish_receipt", "source_binding", "source")
+                 "publish_receipt", "source_binding", "source", "peer_collaboration")
         previous = {name: copy.deepcopy(getattr(self, name)) for name in names}
         tasks = set(self._tasks)
         self._pending_events = []

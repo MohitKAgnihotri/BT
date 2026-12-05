@@ -9,15 +9,24 @@
 </head>
 <body>
   <header>
-    <h1 id="title">BT workspace</h1><span id="spec-version"></span>
-    <button id="edit-toggle">Edit spec</button>
-    <button id="history-toggle">Page history</button>
-    <button id="identity-toggle">Your name</button>
-    <button id="debate">Start debate round</button>
-    <button id="synthesize">Synthesize</button>
-    <button id="decision-toggle">Record decision</button>
-    <button id="publish-toggle" disabled>Publish</button>
-    <button id="report">Open report</button>
+    <div class="brand"><span class="logo" aria-hidden="true">BT</span>
+      <h1 id="title">BT workspace</h1><span id="spec-version"></span></div>
+    <nav class="workspace-actions" aria-label="Workspace actions">
+      <div class="toolbar">
+        <button id="edit-toggle">Edit spec</button>
+        <button id="history-toggle">Page history</button>
+        <button id="identity-toggle">Your name</button>
+      </div>
+      <div class="toolbar">
+        <button id="debate">Start debate round</button>
+        <button id="synthesize">Synthesize</button>
+        <button id="report">Open report</button>
+      </div>
+      <div class="toolbar decision-bar">
+        <button id="decision-toggle">Record decision</button>
+        <button id="publish-toggle" class="primary" disabled>Publish</button>
+      </div>
+    </nav>
   </header>
   <p id="publish-availability" class="status"></p>
   <p id="publish-status" class="status" role="status"></p>
@@ -42,6 +51,7 @@
   <section id="publish" class="drawer" hidden></section>
   <main>
     <section id="page-pane" aria-label="Spec page">
+      <div class="card-head"><h2>Spec</h2></div>
       <div id="edit-pane" hidden>
         <label for="spec-editor">Markdown source</label>
         <textarea id="spec-editor" maxlength="40000"></textarea>
@@ -51,7 +61,13 @@
       <article id="document"></article>
     </section>
     <aside aria-label="Comments">
+      <div class="card-head"><h2>Discussion</h2></div>
       <div id="participants"></div>
+      <label class="collaboration-control">
+        <input id="peer-collaboration" type="checkbox" aria-describedby="collaboration-status">
+        Agent collaboration
+      </label>
+      <p id="collaboration-status" class="status" role="status"></p>
       <nav id="filters" aria-label="Comment filters"></nav>
       <div id="review-activity" aria-live="polite"></div>
       <div id="threads"></div>

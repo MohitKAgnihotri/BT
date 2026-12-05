@@ -60,6 +60,100 @@ class WorkspaceBrowserTests(unittest.TestCase):
             self.process.terminate()
         self.process.communicate(timeout=10)
 
+    def test_collaboration_toggle_is_opt_in_and_starts_no_agent_turns(self):
+        page = self.page
+        toggle = page.get_by_role("checkbox", name="Agent collaboration", exact=True)
+        self.assertEqual(1, toggle.count())
+        self.assertFalse(toggle.is_checked())
+        toggle.check()
+        page.wait_for_function(
+            "() => document.querySelector('#collaboration-status').textContent.includes('On')")
+        page.reload()
+        toggle.wait_for()
+        self.assertTrue(toggle.is_checked())
+        state = page.request.get(self.url + "api/state").json()
+        self.assertTrue(state["peer_collaboration"])
+        self.assertEqual([], state["messages"])
+        toggle.uncheck()
+        page.wait_for_function(
+            "() => document.querySelector('#collaboration-status').textContent.includes('Off')")
+
+    def test_messages_render_markdown_and_keep_code_literal_without_external_images(self):
+        page = self.page
+        requests = []
+        page.on("request", lambda request: requests.append(request.url))
+        self.open_comment()
+        page.locator("#comment-body").fill(
+            "**Important** @human\n\n- One\n- Two\n\n`@human **literal**`\n\n"
+            "![blocked](https://invalid.example/track)\n\n<script>bad()</script>")
+        page.get_by_role("button", name="Post comment", exact=True).click()
+        message = page.locator(".message").filter(has_text="Important").first
+        message.wait_for()
+        self.assertEqual(1, message.locator(".message-body strong").count())
+        self.assertEqual(2, message.locator(".message-body li").count())
+        self.assertEqual("@human **literal**", message.locator(".message-body code").inner_text())
+        self.assertEqual(0, message.locator("code .mention").count())
+        self.assertEqual(1, message.locator(".mention").count())
+        self.assertEqual(0, message.locator("img, script").count())
+        self.assertTrue(all(url.startswith(self.url) for url in requests), requests)
+        self.assertEqual(1, message.locator(".avatar").count())
+        self.assertEqual("COMMENT", message.locator(".badge").inner_text())
+
+    def test_thread_collapse_preserves_drafts_targets_and_state_through_refresh(self):
+        page = self.page
+        self.open_comment()
+        page.locator("#comment-body").fill("Collapse this discussion")
+        page.get_by_role("button", name="Post comment", exact=True).click()
+        thread = page.locator(".thread").filter(has_text="Collapse this discussion").first
+        thread.wait_for()
+        collapse = thread.get_by_role("button", name="Collapse thread", exact=True)
+        self.assertEqual(1, collapse.count())
+        thread.locator("textarea").fill("Unsent draft")
+        thread.locator(".message-kind").select_option("question")
+        thread.locator(".agent-picker summary").click()
+        thread.locator('input[value="risk-reviewer"]').check()
+        collapse.click()
+        self.assertFalse(thread.locator("textarea").is_visible())
+        page.request.post(self.url + "api/participants", data={"display_name": "Refresh peer"},
+                          headers={"x-bt-workspace": "1"})
+        page.locator("#participants").filter(has_text="Refresh peer").wait_for()
+        self.assertFalse(thread.locator("textarea").is_visible())
+        page.get_by_role("button", name="Resolved", exact=False).click()
+        thread.wait_for(state="hidden")
+        page.get_by_role("button", name="Open (", exact=False).click()
+        thread.get_by_role("button", name="Expand thread", exact=True).click()
+        self.assertEqual("Unsent draft", thread.locator("textarea").input_value())
+        self.assertEqual("question", thread.locator(".message-kind").input_value())
+        self.assertTrue(thread.locator('input[value="risk-reviewer"]').is_checked())
+        self.assertTrue(thread.get_by_role("button", name="Resolve thread", exact=True).is_visible())
+
+    def test_themes_and_short_mobile_viewport_keep_composer_and_reply_actions_reachable(self):
+        page = self.page
+        colors = []
+        for theme in ("light", "dark"):
+            page.emulate_media(color_scheme=theme)
+            colors.append(page.locator("body").evaluate("el => getComputedStyle(el).backgroundColor"))
+        self.assertNotEqual(*colors)
+        page.set_viewport_size({"width": 390, "height": 440})
+        self.open_comment()
+        page.locator("#comment-body").fill("Mobile note")
+        popup = page.get_by_role("dialog", name="Comment on selected text")
+        page.wait_for_function("""() => {
+          const r = document.querySelector('#comment-popover').getBoundingClientRect();
+          return r.top >= 0 && r.left >= 0 && r.bottom <= innerHeight && r.right <= innerWidth;
+        }""")
+        popup.get_by_role("button", name="Post comment", exact=True).click()
+        thread = page.locator(".thread").filter(has_text="Mobile note").first
+        action = thread.get_by_role("button", name="Resolve thread", exact=True)
+        action.scroll_into_view_if_needed()
+        self.assertTrue(action.is_visible())
+        box = action.bounding_box()
+        self.assertGreaterEqual(box["x"], 0)
+        self.assertLessEqual(box["x"] + box["width"], 390)
+        self.assertGreaterEqual(box["y"], 0)
+        self.assertLessEqual(box["y"] + box["height"], 440)
+        self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), 390)
+
     def test_rendered_read_mode_and_edit_cancel_save(self):
         page = self.page
         self.assertTrue(page.locator("#document h1").count())
@@ -98,6 +192,8 @@ class WorkspaceBrowserTests(unittest.TestCase):
 
     def test_comment_composer_floats_at_selection_without_scrolling_to_page_bottom(self):
         page = self.page
+        # Leave room below the quote; short-window clamping has separate coverage.
+        page.set_viewport_size({"width": 1280, "height": 1000})
         self.assertFalse(page.locator("#composer").is_visible())
         self.select_quote()
         selection = page.evaluate("""() => {

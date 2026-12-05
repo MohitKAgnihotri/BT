@@ -46,6 +46,65 @@ async def make_client(test_case):
 
 
 class GuiApiTests(unittest.IsolatedAsyncioTestCase):
+    async def test_collaboration_is_explicit_validated_and_persisted(self):
+        import tempfile
+        from pathlib import Path
+        from bt_mvp.workspace import Workspace
+
+        client, workspace = await make_client(self)
+        self.assertEqual(403, (await client.post("/api/collaboration",
+                         json={"enabled": True})).status)
+        headers = {"x-bt-workspace": "1"}
+        for enabled in (None, "true", 1, [], {}):
+            response = await client.post("/api/collaboration", json={"enabled": enabled},
+                                         headers=headers)
+            self.assertEqual(400, response.status)
+        self.assertFalse(workspace.snapshot()["peer_collaboration"])
+        with tempfile.TemporaryDirectory() as tmp:
+            path = str(Path(tmp) / "workspace.json")
+            workspace.store_path = path
+            response = await client.post("/api/collaboration", json={"enabled": True},
+                                         headers=headers)
+            self.assertEqual(200, response.status)
+            self.assertTrue((await (await client.get("/api/state")).json())["peer_collaboration"])
+            restored = Workspace.restore(DemoAgent(), path)
+            self.addAsyncCleanup(restored.close)
+            self.assertTrue(restored.snapshot()["peer_collaboration"])
+            self.assertEqual([], workspace.messages)
+            self.assertEqual([], restored.messages)
+
+    async def test_collaboration_persistence_failure_preserves_previous_setting(self):
+        client, workspace = await make_client(self)
+        workspace.store_path = "/unused/test-workspace.json"
+        with patch("bt_mvp.workspace.save_workspace", side_effect=OSError("test failure")):
+            response = await client.post("/api/collaboration", json={"enabled": True},
+                                         headers={"x-bt-workspace": "1"})
+        self.assertEqual(503, response.status)
+        self.assertFalse(workspace.snapshot()["peer_collaboration"])
+
+    async def test_message_markdown_uses_the_existing_safe_renderer(self):
+        client, workspace = await make_client(self)
+        workspace.post_human_message("**Strong** and `literal *code*`.\n\n"
+                                     "![no image](https://invalid.example/track)\n\n"
+                                     '<script>bad()</script>', recipients=[])
+        message = (await (await client.get("/api/state")).json())["messages"][0]
+        self.assertIn("<strong>Strong</strong>", message["html"])
+        self.assertIn("<code>literal *code*</code>", message["html"])
+        self.assertNotIn("<script", message["html"])
+        self.assertNotIn("<img", message["html"])
+
+    async def test_leading_indented_code_is_preserved_through_post_and_render(self):
+        client, workspace = await make_client(self)
+        body = "\n\n    if ready:\n        deploy()\n"
+        response = await client.post("/api/messages", json={"body": body, "recipients": []},
+                                     headers={"x-bt-workspace": "1"})
+        self.assertEqual(200, response.status)
+        state = await (await client.get("/api/state")).json()
+        self.assertEqual(body, state["messages"][0]["body"])
+        self.assertIn("<pre><code>if ready:\n    deploy()\n</code></pre>",
+                      state["messages"][0]["html"])
+        self.assertEqual("if ready:", state["threads"][0]["title"])
+
     async def test_explicit_recipients_route_only_selected_agents_and_persist(self):
         import tempfile
         from pathlib import Path

@@ -46,6 +46,8 @@ def register_routes(app, workspace, authorized, *, publisher=None):
                                              expected_version=version, participant_id=actor)
             elif path == "/api/participants":
                 result = workspace.register_participant(data.get("display_name", ""))
+            elif path == "/api/collaboration":
+                result = workspace.set_peer_collaboration(data.get("enabled"), actor)
             elif path == "/api/debate":
                 workspace.start_debate_round()
                 result = {"ok": True}
@@ -98,7 +100,7 @@ def register_routes(app, workspace, authorized, *, publisher=None):
         except OSError:
             return web.json_response({"error": "local workspace operation failed"}, status=503)
 
-    for path in ("/api/messages", "/api/participants", "/api/debate", "/api/synthesize",
+    for path in ("/api/messages", "/api/participants", "/api/collaboration", "/api/debate", "/api/synthesize",
                  "/api/decision", "/api/messages/{id}/reaction", "/api/messages/{id}/answer",
                  "/api/threads/{id}/status", "/api/messages/{id}/edit/{action}",
                  "/api/publish/prepare", "/api/publish/confirm"):

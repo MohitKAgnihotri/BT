@@ -1,5 +1,8 @@
 import asyncio
+import json
 import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
 
 from bt_mvp.gui import DemoAgent
 from bt_mvp.workspace import Workspace, parse_agent_messages, render_workspace_report, spec_sections
@@ -15,6 +18,28 @@ def make_workspace(**kwargs):
 
 
 class WorkspaceTests(unittest.IsolatedAsyncioTestCase):
+    async def test_report_preserves_leading_code_indentation(self):
+        workspace = make_workspace()
+        self.addAsyncCleanup(workspace.close)
+        workspace.post_human_message("    if ready:\n        deploy()\n", recipients=[])
+        self.assertIn("\n    if ready:\n        deploy()\n", render_workspace_report(workspace))
+
+    async def test_refresh_reuses_message_html_while_metadata_changes(self):
+        workspace = make_workspace()
+        self.addAsyncCleanup(workspace.close)
+        message = workspace.post_human_message("**Ready** `<script>`", recipients=[])
+        first = workspace.snapshot()["messages"][0]
+        self.assertIn("<strong>Ready</strong>", first["html"])
+        self.assertIn("&lt;script&gt;", first["html"])
+        message.reactions["human"] = "agree"
+        with patch("bt_mvp.workspace.render_fragment", side_effect=AssertionError(
+                "unchanged messages must not be re-rendered on refresh")):
+            refreshed = workspace.snapshot()["messages"][0]
+        self.assertEqual(first["html"], refreshed["html"])
+        self.assertEqual({"human": "agree"}, refreshed["reactions"])
+        workspace.post_human_message("*New* message", recipients=[])
+        self.assertIn("<em>New</em>", workspace.snapshot()["messages"][1]["html"])
+
     async def test_initial_pass_runs_all_reviewing_agents_simultaneously(self):
         workspace = make_workspace()
         workspace.start()
@@ -139,7 +164,252 @@ class WorkspaceTests(unittest.IsolatedAsyncioTestCase):
         await workspace.close()
 
 
+class PeerAgent:
+    def __init__(self, bodies):
+        self.bodies = bodies
+        self.prompts = []
+        self.started = asyncio.Event()
+        self.release = None
+
+    async def run_role(self, role_id, prompt, *, timeout_seconds, on_text=None):
+        self.prompts.append((role_id, prompt))
+        self.started.set()
+        if self.release is not None:
+            await self.release.wait()
+        bodies = self.bodies.get(role_id, ["Done."])
+        return SimpleNamespace(text=json.dumps({"messages": [
+            body if isinstance(body, dict) else {"kind": "comment", "body": body}
+            for body in bodies]}))
+
+
+class PeerCollaborationTests(unittest.IsolatedAsyncioTestCase):
+    def workspace(self, bodies):
+        backend = PeerAgent(bodies)
+        workspace = Workspace(backend, title="Peer review", markdown=SPEC, source={})
+        self.addAsyncCleanup(workspace.close)
+        return workspace, backend
+
+    async def test_peer_invitations_are_disabled_by_default(self):
+        workspace, _ = self.workspace({"risk-reviewer": ["@architecture-specialist thoughts?"]})
+        workspace._schedule("risk-reviewer", "initial")
+        await workspace.wait_idle()
+        self.assertFalse(workspace.snapshot()["peer_collaboration"])
+        self.assertEqual(["risk-reviewer"], [m.author for m in workspace.messages])
+
+    async def test_enabled_peer_reply_uses_the_same_thread_and_peer_prompt(self):
+        workspace, backend = self.workspace({
+            "risk-reviewer": ["@architecture-specialist thoughts?"]})
+        workspace.set_peer_collaboration(True, "human")
+        workspace._schedule("risk-reviewer", "initial")
+        await workspace.wait_idle()
+        self.assertEqual(["risk-reviewer", "architecture-specialist"],
+                         [m.author for m in workspace.messages])
+        first, reply = workspace.messages
+        self.assertEqual(first.thread_id, reply.thread_id)
+        self.assertEqual(first.id, reply.replies_to)
+        self.assertIn("risk-reviewer", backend.prompts[1][1])
+        self.assertNotIn("The human decision owner just wrote", backend.prompts[1][1])
+
+    async def test_human_directed_replies_stay_strict_even_when_enabled(self):
+        workspace, _ = self.workspace({
+            "risk-reviewer": ["@architecture-specialist what do you think?"]})
+        workspace.set_peer_collaboration(True, "human")
+        person = workspace.register_participant("Named reviewer")
+        workspace.post_human_message("Review this", participant_id=person.id,
+                                     recipients=["risk-reviewer"])
+        await workspace.wait_idle()
+        self.assertEqual([person.id, "risk-reviewer"],
+                         [m.author for m in workspace.messages])
+
+    async def test_peer_section_proposals_stay_in_the_invitation_thread(self):
+        workspace, backend = self.workspace({
+            "risk-reviewer": ["@implementation-specialist propose a measurable goal"]})
+        section = next(s for s in workspace.document.sections if s.heading == "Goals")
+        backend.bodies["implementation-specialist"] = [{
+            "kind": "proposal", "body": "Make the goal measurable.",
+            "suggestion": {"section_id": section.id, "base_digest": section.digest,
+                           "replacement": "## Goals\n\nBuild it and measure availability.\n\n"}}]
+        workspace.set_peer_collaboration(True, "human")
+        workspace._schedule("risk-reviewer", "initial")
+        await workspace.wait_idle()
+        first, reply = workspace.messages
+        self.assertIsNotNone(reply.suggestion)
+        self.assertEqual(first.thread_id, reply.thread_id)
+        self.assertEqual(first.id, reply.replies_to)
+
+    async def test_real_chain_stops_after_three_peer_hops(self):
+        workspace, _ = self.workspace({
+            "risk-reviewer": ["@architecture-specialist next"],
+            "architecture-specialist": ["@implementation-specialist next"],
+            "implementation-specialist": ["@independent-critic next"],
+            "independent-critic": ["@synthesizer should not be scheduled"],
+        })
+        workspace.set_peer_collaboration(True, "human")
+        workspace._schedule("risk-reviewer", "initial")
+        await workspace.wait_idle()
+        self.assertEqual(["risk-reviewer", "architecture-specialist",
+                          "implementation-specialist", "independent-critic"],
+                         [m.author for m in workspace.messages])
+
+    async def test_repeated_fanout_and_cycles_visit_each_agent_only_once(self):
+        workspace, _ = self.workspace({})
+        everyone = " ".join("@" + role for role in workspace.roles)
+        workspace.copilot.bodies = {role: [everyone] * 8 for role in workspace.roles}
+        workspace.set_peer_collaboration(True, "human")
+        workspace._schedule("risk-reviewer", "initial")
+        await workspace.wait_idle()
+        started = [e["participant"] for e in workspace.events if e["type"] == "agent_turn_started"]
+        self.assertEqual(set(workspace.roles), set(started))
+        self.assertEqual(len(workspace.roles), len(started))
+
+    async def test_code_mentions_do_not_invite_peers(self):
+        workspace, _ = self.workspace({"risk-reviewer": [
+            "`@architecture-specialist` and ``@independent-critic``\n\n"
+            "~~~text\n@synthesizer\n~~~\n\n"
+            "````text\n@coordinator-planner\n````\n\n"
+            "@implementation-specialist please review."]})
+        workspace.set_peer_collaboration(True, "human")
+        workspace._schedule("risk-reviewer", "initial")
+        await workspace.wait_idle()
+        self.assertEqual(["risk-reviewer", "implementation-specialist"],
+                         [m.author for m in workspace.messages])
+
+    async def test_leading_indented_agent_code_does_not_invite_peers(self):
+        workspace, _ = self.workspace({
+            "risk-reviewer": ["    @architecture-specialist\n"]})
+        workspace.set_peer_collaboration(True, "human")
+        workspace._schedule("risk-reviewer", "initial")
+        await workspace.wait_idle()
+        self.assertEqual(["risk-reviewer"], [m.author for m in workspace.messages])
+        self.assertIn("<pre><code>@architecture-specialist\n</code></pre>",
+                      workspace.snapshot()["messages"][0]["html"])
+
+    async def test_disabling_stops_new_invitations_without_cancelling_running_turn(self):
+        workspace, backend = self.workspace({
+            "risk-reviewer": ["@architecture-specialist do not invite now"]})
+        backend.release = asyncio.Event()
+        workspace.set_peer_collaboration(True, "human")
+        workspace._schedule("risk-reviewer", "initial")
+        await backend.started.wait()
+        workspace.set_peer_collaboration(False, "human")
+        backend.release.set()
+        await workspace.wait_idle()
+        self.assertEqual(["risk-reviewer"], [m.author for m in workspace.messages])
+        self.assertFalse(any(e["type"] == "agent_turn_cancelled" for e in workspace.events))
+
+    async def test_inflight_peer_results_cannot_reopen_resolved_threads(self):
+        for proposal in (False, True):
+            with self.subTest(proposal=proposal):
+                workspace, backend = self.workspace({})
+                section = next(s for s in workspace.document.sections if s.heading == "Goals")
+                item = {"body": "@implementation-specialist continue"}
+                if proposal:
+                    item.update(kind="proposal", suggestion={
+                        "section_id": section.id, "base_digest": section.digest,
+                        "replacement": "## Goals\n\nA changed goal.\n\n"})
+                backend.bodies["architecture-specialist"] = [item]
+                backend.release = asyncio.Event()
+                workspace.set_peer_collaboration(True, "human")
+                invitation = workspace._add_message("risk-reviewer", "comment",
+                                                     "@architecture-specialist review")
+                workspace._schedule("architecture-specialist", "respond", invitation,
+                                     {"risk-reviewer", "architecture-specialist"}, 1)
+                await backend.started.wait()
+                workspace.set_thread_status(invitation.thread_id, "resolved", "human")
+                backend.release.set()
+                await workspace.wait_idle()
+                self.assertEqual([invitation], workspace.thread_messages(invitation.thread_id))
+                self.assertEqual("resolved", workspace.threads[invitation.thread_id].status)
+                self.assertEqual(["architecture-specialist"],
+                                 [role for role, _ in backend.prompts])
+                self.assertEqual("idle", workspace.participants["architecture-specialist"].status)
+
+    async def test_queued_peer_does_not_run_after_invitation_version_changes(self):
+        workspace, backend = self.workspace({
+            "architecture-specialist": ["@implementation-specialist continue"]})
+        workspace.set_peer_collaboration(True, "human")
+        invitation = workspace._add_message("risk-reviewer", "comment",
+                                             "@architecture-specialist review")
+        lock = workspace._agent_locks["architecture-specialist"]
+        await lock.acquire()
+        workspace._schedule("architecture-specialist", "respond", invitation,
+                             {"risk-reviewer", "architecture-specialist"}, 1)
+        workspace.edit_spec(SPEC + "\nNew version.\n")
+        lock.release()
+        await workspace.wait_idle()
+        self.assertEqual([invitation], workspace.thread_messages(invitation.thread_id))
+        peer_turns = [e for e in workspace.events if e["type"] == "agent_turn_started"
+                      and e.get("thread_id") == invitation.thread_id]
+        self.assertEqual([], peer_turns)
+        self.assertEqual("idle", workspace.participants["architecture-specialist"].status)
+
+    async def test_queued_peer_does_not_run_after_thread_resolution(self):
+        workspace, backend = self.workspace({})
+        workspace.set_peer_collaboration(True, "human")
+        invitation = workspace._add_message("risk-reviewer", "comment",
+                                             "@architecture-specialist review")
+        lock = workspace._agent_locks["architecture-specialist"]
+        await lock.acquire()
+        workspace._schedule("architecture-specialist", "respond", invitation,
+                             {"risk-reviewer", "architecture-specialist"}, 1)
+        workspace.set_thread_status(invitation.thread_id, "resolved", "human")
+        lock.release()
+        await workspace.wait_idle()
+        self.assertEqual([], backend.prompts)
+        self.assertEqual([invitation], workspace.thread_messages(invitation.thread_id))
+        self.assertEqual("resolved", workspace.threads[invitation.thread_id].status)
+
+    async def test_inflight_peer_does_not_commit_after_spec_changes(self):
+        workspace, backend = self.workspace({
+            "architecture-specialist": ["@implementation-specialist continue"]})
+        backend.release = asyncio.Event()
+        workspace.set_peer_collaboration(True, "human")
+        invitation = workspace._add_message("risk-reviewer", "comment",
+                                             "@architecture-specialist review")
+        workspace._schedule("architecture-specialist", "respond", invitation,
+                             {"risk-reviewer", "architecture-specialist"}, 1)
+        await backend.started.wait()
+        workspace.edit_spec(SPEC + "\nNew version.\n")
+        backend.release.set()
+        await workspace.wait_idle()
+        self.assertEqual([invitation], workspace.thread_messages(invitation.thread_id))
+
+    async def test_current_reassessment_does_not_invite_peers_into_outdated_anchor(self):
+        workspace, backend = self.workspace({})
+        original = workspace.post_human_message("Review this goal", section="Goals", recipients=[])
+        backend.bodies["risk-reviewer"] = [{
+            "body": "@architecture-specialist continue",
+            "replies_to": original.id,
+        }]
+        workspace.set_peer_collaboration(True, "human")
+        workspace.edit_spec(SPEC.replace("Build it.", "Build a different goal."))
+        await workspace.wait_idle()
+        thread = next(t for t in workspace.snapshot()["threads"] if t["id"] == original.thread_id)
+        self.assertTrue(thread["outdated"])
+        reassessment = next(m for m in workspace.thread_messages(original.thread_id)
+                            if m.author == "risk-reviewer")
+        self.assertEqual(2, reassessment.spec_version)
+        self.assertEqual([], [e for e in workspace.events if e["type"] == "agent_turn_started"
+                              and e["mode"] == "respond" and e["thread_id"] == original.thread_id])
+
+
 class ParserTests(unittest.TestCase):
+    def test_leading_blank_lines_do_not_displace_oversized_agent_reply(self):
+        for body in ("x" * 4000, "    if ready:\n        deploy()\n" + "x" * 3970):
+            for prefix in ("\n\n", " \t\r\n\r\n"):
+                for structured in (False, True):
+                    with self.subTest(body=body[:20], prefix=prefix, structured=structured):
+                        reply = prefix + body
+                        if structured:
+                            reply = json.dumps({"messages": [{"body": reply}]})
+                        self.assertEqual(body[:4000], parse_agent_messages(reply)[0]["body"])
+
+    def test_agent_json_and_plaintext_preserve_markdown_indentation(self):
+        for body in ("    if ready:\n        deploy()\n", "\n\n    if ready:\n        deploy()\n"):
+            for reply in (json.dumps({"messages": [{"body": body}]}), body):
+                with self.subTest(reply=reply):
+                    self.assertEqual(body, parse_agent_messages(reply)[0]["body"])
+
     def test_parse_json_messages(self):
         text = '{"messages": [{"kind": "challenge", "section": "Goals", "body": "unclear"}]}'
         items = parse_agent_messages(text)
