@@ -46,7 +46,7 @@ def artifact_record(
 
 class DependencyValidationTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.temp = tempfile.TemporaryDirectory(dir=ROOT / ".supply-chain-scratch")
+        self.temp = tempfile.TemporaryDirectory()
         self.root = Path(self.temp.name)
         (self.root / "locks").mkdir()
         self.profile = "py314-linux-x86_64"
