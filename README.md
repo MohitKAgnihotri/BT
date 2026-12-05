@@ -119,6 +119,12 @@ runner inputs are not covered by Python wheel hashes.
 
 BT remains a design proposal; this local Python prototype validates one workflow and is not a production service. It reads one Confluence page, runs the configured technical-design-review roles through GitHub Copilot CLI, and writes a Markdown report on the local machine.
 
+The architecture, implementation and risk reviewers receive the source, their
+role and a fixed assignment, but no coordinator or peer outputs. The independent
+critic is also blind to other role outputs. Stage ordering remains unchanged;
+only synthesis receives all completed role outputs, including the coordinator's
+plan. The report retains those outputs for human review.
+
 ### Prerequisites and installation
 
 - Linux x86_64 with Python 3.13 or 3.14. Other platforms/interpreters are
