@@ -35,4 +35,15 @@ textarea { width: 100%; min-height: 65px; }
 .diff-insert { background: #dcfce7; } .diff-delete { background: #fee2e2; text-decoration: line-through; }
 #error { padding: 12px; background: #fee2e2; }
 blockquote { border-left: 3px solid #85b8ff; margin: 12px 0; padding: 8px; white-space: pre-wrap; }
+.selection-action, #comment-popover { position: fixed; z-index: 5; box-shadow: 0 5px 20px #172b4d33; }
+#comment-popover { width: min(420px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow: auto; padding: 16px; background: white; border: 1px solid #b8c2d0; border-radius: 8px; }
+#selected-quote { max-height: 100px; overflow: auto; margin-top: 0; }
+.agent-picker { margin: 8px 0; border: 1px solid #dfe1e6; border-radius: 4px; padding: 6px; }
+.agent-picker summary { cursor: pointer; }
+.agent-picker fieldset { border: 0; margin: 0; padding: 0; }
+.agent-picker label { display: flex; align-items: start; gap: 8px; font-size: 13px; overflow-wrap: anywhere; }
+.agent-picker input { flex: 0 0 auto; margin-top: 3px; }
+.mention-menu { border: 1px solid #b8c2d0; border-radius: 4px; margin: 6px 0; max-height: 180px; overflow: auto; }
+.mention-menu button { display: block; width: 100%; text-align: left; border: 0; border-radius: 0; }
+.mention-menu [aria-selected="true"] { background: #dbeafe; }
 @media (max-width: 850px) { main { grid-template-columns: 1fr; padding: 10px; } #page-pane { padding: 16px; } }

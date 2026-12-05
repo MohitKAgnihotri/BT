@@ -31,11 +31,13 @@ def register_routes(app, workspace, authorized, *, publisher=None):
                 if entity_id not in collection:
                     raise web.HTTPNotFound()
             if path == "/api/messages":
+                if "recipients" in data and not isinstance(data["recipients"], list):
+                    raise ValueError("recipients must be a list of known agent IDs")
                 result = workspace.post_human_message(
                     data.get("body", ""), thread_id=data.get("thread_id"),
                     section=data.get("section"), kind=data.get("kind", "comment"),
                     participant_id=actor, anchor=data.get("anchor"),
-                    replies_to=data.get("replies_to"))
+                    replies_to=data.get("replies_to"), recipients=data.get("recipients"))
             elif path == "/api/spec":
                 version = data.get("expected_version")
                 if type(version) is not int:

@@ -158,8 +158,8 @@ The prototype reuses the installed CLIs' existing authentication. It makes no Co
 
 The next iteration of the MVP: a local web app where agents and the human work on one spec at
 the same time. Every reviewing agent reads the spec concurrently and posts findings, challenges,
-questions and proposals into section-anchored threads. The human can write into any thread
-(`@role-id` to address an agent), edit the spec (agents re-read and reassess each new version),
+questions and proposals into section-anchored threads. The human can write into any thread,
+choose agents by name/role or type `@` to select an agent, edit the spec (agents re-read and reassess each new version),
 start debate rounds in which agents challenge each other, ask the synthesizer for a consensus /
 dissent summary, and record the final decision. Everything streams live into the browser, and
 `/api/report` renders the full traceable record with spec-version digests.
@@ -177,7 +177,15 @@ endpoints require a workspace header so cross-site requests cannot drive the wor
 `--demo` mode uses a scripted offline agent and never sends content anywhere.
 
 Read the rendered spec by default; **Edit spec** opens Markdown with an inline version note.
-Select text to comment on its exact quote. The sidebar follows document position; click a
+Select text and choose the floating **Comment on selection** button to open a composer
+beside that quote, without scrolling to the bottom. Choose **Comment** or **Question**,
+then select **Notify agents** or use `@` autocomplete. The same controls are available
+in thread replies. Only explicitly selected agents respond; with none selected, the
+comment is saved without an automatic reply. Unchecking a recipient overrides
+an `@mention` left in the text. Previous thread participants are not
+notified implicitly. Initial reviews, **Start debate round**, spec reassessment and
+**Synthesize** remain explicit workspace-wide actions.
+The sidebar follows document position; click a
 quote/section header to scroll to and highlight it. Open, Resolved, Outdated and Needs-you
 filters retain all history. Changed/deleted sections mark old anchors outdated. Resolve/reopen
 threads, explicitly answer questions, and accept/reject each section suggestion using its

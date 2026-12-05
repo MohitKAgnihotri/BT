@@ -46,6 +46,49 @@ async def make_client(test_case):
 
 
 class GuiApiTests(unittest.IsolatedAsyncioTestCase):
+    async def test_explicit_recipients_route_only_selected_agents_and_persist(self):
+        import tempfile
+        from pathlib import Path
+        from bt_mvp.workspace import Workspace
+
+        client, workspace = await make_client(self)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = str(Path(tmp) / "workspace.json")
+            workspace.store_path = path
+            response = await client.post("/api/messages", json={
+                "body": "Please review this question", "kind": "question",
+                "recipients": ["risk-reviewer", "synthesizer", "risk-reviewer"]},
+                headers={"x-bt-workspace": "1"})
+            self.assertEqual(200, response.status)
+            await workspace.wait_idle()
+            self.assertEqual({"risk-reviewer", "synthesizer"},
+                             {m.author for m in workspace.messages if m.author != "human"})
+            restored = Workspace.restore(DemoAgent(), path)
+            self.addAsyncCleanup(restored.close)
+            self.assertEqual(["risk-reviewer", "synthesizer"], restored.messages[0].mentions)
+            self.assertEqual("question", restored.messages[0].kind)
+
+    async def test_explicit_empty_selection_overrides_body_mentions(self):
+        client, workspace = await make_client(self)
+        response = await client.post("/api/messages", json={
+            "body": "@risk-reviewer quoted, but not notified", "recipients": []},
+            headers={"x-bt-workspace": "1"})
+        self.assertEqual(200, response.status)
+        await workspace.wait_idle()
+        self.assertEqual(["human"], [m.author for m in workspace.messages])
+        self.assertEqual([], workspace.messages[0].mentions)
+
+    async def test_invalid_recipients_are_rejected_without_posting_or_turns(self):
+        client, workspace = await make_client(self)
+        for recipients in ("risk-reviewer", ["human"], ["unknown-agent"], [[]], None):
+            with self.subTest(recipients=recipients):
+                response = await client.post("/api/messages", json={
+                    "body": "Do not broadcast invalid targets", "recipients": recipients},
+                    headers={"x-bt-workspace": "1"})
+                self.assertEqual(400, response.status)
+        await workspace.wait_idle()
+        self.assertEqual([], workspace.messages)
+
     async def test_publish_routes_require_auth_accept_and_explicit_confirmation(self):
         from bt_mvp.publishing import Publisher, bind_source
         from tests.test_mvp_publishing import NativeFixture, URL, MD

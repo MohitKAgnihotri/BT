@@ -3,9 +3,9 @@
 Every participant works on one versioned spec. Agents run concurrently, each
 with its own turn queue, and post findings, challenges, questions and
 proposals into threads anchored to spec sections. A human can post into any
-thread, @mention agents, or edit the spec at any time; each of those actions is
-routed back to the relevant agents, which respond while other agents keep
-working. The human decision owner records the final outcome.
+thread, explicitly select or @mention agents, or edit the spec at any time.
+Comments notify only their selected agents; unaddressed comments stay silent.
+The human decision owner records the final outcome.
 """
 from __future__ import annotations
 
@@ -408,7 +408,7 @@ class Workspace:
     def _add_message(self, author: str, kind: str, body: str, *, section: str | None = None,
                      replies_to: str | None = None, thread_id: str | None = None,
                      edit: str | None = None, spec_version: int | None = None,
-                     anchor: dict | None = None) -> Message:
+                     anchor: dict | None = None, mentions: list[str] | None = None) -> Message:
         existing_threads = set(self.threads)
         if thread_id is not None and thread_id in self.threads:
             thread = self.threads[thread_id]
@@ -424,7 +424,8 @@ class Workspace:
         thread.status = "open"
         if replies_to and not any(m.id == replies_to for m in self.messages):
             replies_to = None
-        mentions = [m for m in _MENTION.findall(body) if m in self.roles]
+        if mentions is None:
+            mentions = list(dict.fromkeys(m for m in _MENTION.findall(body) if m in self.roles))
         message = Message(_short_id(), thread.id, author, kind, body, thread.section, replies_to,
                           spec_version if spec_version is not None else self.spec.version,
                           _now(), mentions)
@@ -450,7 +451,8 @@ class Workspace:
     def post_human_message(self, body: str, *, thread_id: str | None = None,
                            section: str | None = None, kind: str = "comment",
                            participant_id: str = HUMAN, anchor: dict | None = None,
-                           replies_to: str | None = None) -> Message:
+                           replies_to: str | None = None,
+                           recipients: list[str] | None = None) -> Message:
         body = body.strip()
         if not body:
             raise ValueError("message body is required")
@@ -458,22 +460,23 @@ class Workspace:
             kind = "comment"
         if thread_id is not None and thread_id not in self.threads:
             raise ValueError("unknown thread")
+        if recipients is not None and (
+            not isinstance(recipients, list)
+            or any(not isinstance(r, str) or r not in self.roles for r in recipients)
+        ):
+            raise ValueError("recipients must be a list of known agent IDs")
         self._human(participant_id)
         message = self._add_message(participant_id, kind, body[:_MAX_BODY_CHARACTERS],
                                     section=section, thread_id=thread_id, anchor=anchor,
-                                    replies_to=replies_to)
+                                    replies_to=replies_to,
+                                    mentions=list(dict.fromkeys(recipients))
+                                    if recipients is not None else None)
         for agent_id in self._route_human_message(message):
             self._schedule(agent_id, "respond", trigger=message)
         return message
 
     def _route_human_message(self, message: Message) -> list[str]:
-        if message.mentions:
-            return list(dict.fromkeys(message.mentions))
-        thread_agents = [m.author for m in self.thread_messages(message.thread_id)
-                         if m.author in self.roles]
-        if thread_agents:
-            return list(dict.fromkeys(thread_agents))
-        return [role_id for role_id in self.roles if role_id != "synthesizer"]
+        return list(dict.fromkeys(message.mentions))
 
     @mutation
     def edit_spec(self, markdown: str, note: str = "", *, expected_version: int | None = None,

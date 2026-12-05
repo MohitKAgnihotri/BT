@@ -92,6 +92,102 @@ class WorkspaceBrowserTests(unittest.TestCase):
           document.dispatchEvent(new Event('mouseup'));
         }""")
 
+    def open_comment(self):
+        self.select_quote()
+        self.page.get_by_role("button", name="Comment on selection").click()
+
+    def test_comment_composer_floats_at_selection_without_scrolling_to_page_bottom(self):
+        page = self.page
+        self.assertFalse(page.locator("#composer").is_visible())
+        self.select_quote()
+        selection = page.evaluate("""() => {
+          const r = getSelection().getRangeAt(0).getBoundingClientRect();
+          return {left: r.left, bottom: r.bottom};
+        }""")
+        action = page.get_by_role("button", name="Comment on selection")
+        box = action.bounding_box()
+        self.assertLess(abs(box["y"] - selection["bottom"]), 50)
+        scroll = page.evaluate("window.scrollY")
+        action.click()
+        popup = page.get_by_role("dialog", name="Comment on selected text")
+        popup.wait_for()
+        box = popup.bounding_box()
+        self.assertLess(abs(box["y"] - selection["bottom"]), 50)
+        self.assertGreaterEqual(box["x"], 0)
+        self.assertLessEqual(box["x"] + box["width"], page.viewport_size["width"])
+        self.assertEqual(scroll, page.evaluate("window.scrollY"))
+        self.assertTrue(page.locator("#comment-body").evaluate("el => el === document.activeElement"))
+        page.locator("#comment-body").fill("Private draft")
+        page.keyboard.press("Escape")
+        self.assertFalse(popup.is_visible())
+        self.assertEqual("Private draft", page.locator("#comment-body").input_value())
+        self.assertTrue(page.locator(".spec-section").first.evaluate(
+            "el => el === document.activeElement"))
+
+    def test_agent_picker_and_reply_mentions_notify_only_the_selected_roles(self):
+        page = self.page
+        self.open_comment()
+        page.locator("#comment-body").fill("Directed question")
+        self.assertEqual(1, page.locator("#composer .message-kind").count())
+        page.locator("#composer .message-kind").select_option("question")
+        page.locator("#composer .agent-picker summary").click()
+        page.locator('#composer input[value="risk-reviewer"]').check()
+        page.get_by_role("button", name="Post comment", exact=True).click()
+        thread = page.locator(".thread").filter(has_text="Directed question").first
+        thread.get_by_role("button", name="Mark answered", exact=True).wait_for()
+        state = page.request.get(self.url + "api/state").json()
+        self.assertEqual({"human", "risk-reviewer"}, {m["author"] for m in state["messages"]})
+        self.assertEqual("question", state["messages"][0]["kind"])
+        self.assertEqual(["risk-reviewer"], state["messages"][0]["mentions"])
+
+        reply = thread.locator("textarea")
+        reply.fill("@synth")
+        thread.get_by_role("option").filter(has_text="@synthesizer").wait_for()
+        page.request.post(self.url + "api/participants", data={"display_name": "While selecting"},
+                          headers={"x-bt-workspace": "1"})
+        page.locator("#participants").filter(has_text="While selecting").wait_for()
+        self.assertTrue(thread.get_by_role("listbox", name="Mention an agent").is_visible())
+        reply.press("ArrowDown")
+        reply.press("Enter")
+        self.assertIn("@synthesizer", reply.input_value())
+        reply.fill(reply.input_value() + "Summarize this discussion")
+        thread.get_by_role("button", name="Reply", exact=True).click()
+        thread.locator(".message").filter(has_text="Demo response from synthesizer").wait_for()
+        state = page.request.get(self.url + "api/state").json()
+        self.assertEqual({"human", "synthesizer"},
+                         {m["author"] for m in state["messages"][3:]})
+        self.assertEqual(2, sum(m["author"] == "risk-reviewer" for m in state["messages"]))
+        self.assertEqual([], self.dialogs)
+
+    def test_expanding_mentions_keeps_the_contextual_composer_inside_the_viewport(self):
+        page = self.page
+        self.open_comment()
+        popup = page.get_by_role("dialog", name="Comment on selected text")
+        box = popup.bounding_box()
+        height = int(box["y"] + box["height"] + 24)
+        page.set_viewport_size({"width": 1280, "height": height})
+        page.locator("#comment-body").fill("@")
+        page.get_by_role("listbox", name="Mention an agent").wait_for()
+        box = popup.bounding_box()
+        self.assertLessEqual(box["y"] + box["height"], height)
+
+    def test_deselected_body_mention_does_not_notify_an_agent(self):
+        page = self.page
+        self.open_comment()
+        page.locator("#comment-body").fill("@risk-reviewer quoted, not notified")
+        self.assertEqual(1, page.locator("#composer .agent-picker").count())
+        page.locator("#composer .agent-picker summary").click()
+        target = page.locator('#composer input[value="risk-reviewer"]')
+        self.assertTrue(target.is_checked())
+        target.uncheck()
+        page.locator("#comment-body").press("End")
+        page.locator("#comment-body").type(".")
+        page.get_by_role("button", name="Post comment", exact=True).click()
+        page.locator(".thread").filter(has_text="quoted, not notified").wait_for()
+        state = page.request.get(self.url + "api/state").json()
+        self.assertEqual(["human"], [m["author"] for m in state["messages"]])
+        self.assertEqual([], state["messages"][0]["mentions"])
+
     def test_select_quote_comment_and_anchor_highlight(self):
         self.select_quote()
         self.page.get_by_role("button", name="Comment on selection").click()
@@ -125,12 +221,17 @@ class WorkspaceBrowserTests(unittest.TestCase):
 
     def test_reply_draft_focus_and_cursor_survive_refresh_and_filter_switch(self):
         page = self.page
+        self.open_comment()
         page.locator("#comment-body").fill("@risk-reviewer Draft retention thread")
         page.get_by_role("button", name="Post comment", exact=True).click()
         thread = page.locator(".thread").filter(has_text="Draft retention thread").first
         thread.get_by_role("button", name="Mark answered", exact=True).wait_for()
         reply = thread.locator("textarea")
         reply.fill("Unsent draft text")
+        thread.locator(".agent-picker summary").click()
+        thread.locator('input[value="synthesizer"]').check()
+        thread.locator(".message-kind").select_option("question")
+        reply.focus()
         reply.evaluate("el => el.setSelectionRange(3, 8)")
         page.request.post(self.url + "api/participants", data={"display_name": "Refresh peer"},
                           headers={"x-bt-workspace": "1"})
@@ -141,9 +242,12 @@ class WorkspaceBrowserTests(unittest.TestCase):
         thread.wait_for(state="hidden")
         page.get_by_role("button", name="Open (", exact=False).click()
         self.assertEqual("Unsent draft text", reply.input_value())
+        self.assertTrue(thread.locator('input[value="synthesizer"]').is_checked())
+        self.assertEqual("question", thread.locator(".message-kind").input_value())
 
     def test_ordinary_reply_does_not_answer_question_and_clears_after_refresh(self):
         page = self.page
+        self.open_comment()
         page.locator("#comment-body").fill("@risk-reviewer Explicit answer required")
         page.get_by_role("button", name="Post comment", exact=True).click()
         thread = page.locator(".thread").filter(has_text="Explicit answer required").first
@@ -171,6 +275,7 @@ class WorkspaceBrowserTests(unittest.TestCase):
         }""")
 
     def test_typing_is_in_reply_thread_and_questions_need_human(self):
+        self.open_comment()
         self.page.locator("#comment-body").fill("@risk-reviewer Review for ownership")
         self.page.get_by_role("button", name="Post comment", exact=True).click()
         thread = self.page.locator(".thread").filter(has_text="Review for ownership").first
@@ -188,8 +293,6 @@ class WorkspaceBrowserTests(unittest.TestCase):
         self.page.get_by_role("button", name="Post comment", exact=True).click()
         thread = self.page.locator(".thread").filter(has_text="Anchored note").first
         thread.wait_for()
-        # All five reviewing roles reply before resolution; later replies reopen threads.
-        thread.get_by_role("button", name="Mark answered", exact=True).nth(4).wait_for()
         thread.get_by_role("button", name="Resolve", exact=True).click()
         self.page.get_by_role("button", name="Resolved", exact=False).click()
         self.page.locator(".thread").filter(has_text="Anchored note").first.wait_for()
@@ -220,6 +323,7 @@ class WorkspaceBrowserTests(unittest.TestCase):
 
     def test_suggestion_diff_accept_history_and_inline_decision(self):
         page = self.page
+        self.open_comment()
         page.locator("#comment-body").fill("@implementation-specialist Suggest measurable criteria")
         page.get_by_role("button", name="Post comment", exact=True).click()
         suggestion = page.locator(".message").filter(has=page.get_by_role(
@@ -246,6 +350,7 @@ class WorkspaceBrowserTests(unittest.TestCase):
         page.get_by_role("button", name="Your name", exact=True).click()
         page.locator("#display-name").fill("Test reader")
         page.get_by_role("button", name="Save name", exact=True).click()
+        self.open_comment()
         page.locator("#comment-body").fill("My named feedback")
         page.get_by_role("button", name="Post comment", exact=True).click()
         message = page.locator(".message").filter(has_text="My named feedback").last
@@ -263,6 +368,7 @@ class WorkspaceBrowserTests(unittest.TestCase):
 
     def test_suggestion_rejection_and_changed_target_conflict(self):
         page = self.page
+        self.open_comment()
         page.locator("#comment-body").fill("@implementation-specialist Suggest criteria")
         page.get_by_role("button", name="Post comment", exact=True).click()
         accept = page.get_by_role("button", name="Accept suggestion", exact=True).first

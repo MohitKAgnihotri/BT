@@ -49,18 +49,22 @@
         <button id="save-spec">Save version</button><button id="cancel-edit">Cancel edit</button>
       </div>
       <article id="document"></article>
-      <button id="selection-comment" hidden>Comment on selection</button>
     </section>
     <aside aria-label="Comments">
       <div id="participants"></div>
       <nav id="filters" aria-label="Comment filters"></nav>
       <div id="review-activity" aria-live="polite"></div>
       <div id="threads"></div>
-      <form id="composer"><blockquote id="selected-quote" hidden></blockquote>
-        <label>Comment <textarea id="comment-body" required maxlength="4000"></textarea></label>
-        <button>Post comment</button><button id="clear-anchor" type="button" hidden>Clear selection</button>
-      </form>
     </aside>
   </main>
+  <button id="selection-comment" class="selection-action" aria-controls="comment-popover"
+    aria-expanded="false" hidden>Comment on selection</button>
+  <section id="comment-popover" role="dialog" aria-label="Comment on selected text" hidden>
+      <form id="composer"><blockquote id="selected-quote"></blockquote>
+        <label>Comment <textarea id="comment-body" required maxlength="4000"></textarea></label>
+        <div id="comment-controls"></div>
+        <button>Post comment</button><button id="close-comment" type="button">Close comment</button>
+      </form>
+  </section>
 </body>
 </html>
