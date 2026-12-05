@@ -54,6 +54,14 @@ class NativeExecutableApprovalTests(unittest.TestCase):
         except ImportError as exc:
             self.fail(f"native executable approval resolver is missing: {exc}")
 
+    def assert_approved_path(self, name, expected):
+        resolver = self.resolver()
+        try:
+            actual = resolver.verified_executable(name)
+        except resolver.NativeExecutableError as exc:
+            self.fail(f"Approved path was unexpectedly refused: {exc}")
+        self.assertEqual(expected, actual)
+
     def test_missing_manifest_refuses_native_executable(self):
         resolver = self.resolver()
 
@@ -97,17 +105,43 @@ class NativeExecutableApprovalTests(unittest.TestCase):
                 with self.assertRaises(resolver.NativeExecutableError):
                     resolver.verified_executable("copilot")
 
-    def test_non_executable_and_digest_mismatch_are_refused(self):
+    def test_non_executable_file_is_refused(self):
         resolver = self.resolver()
         self.executable.chmod(0o644)
         self.write_manifest({"copilot": self.approved_entry()})
         with self.assertRaises(resolver.NativeExecutableError):
             resolver.verified_executable("copilot")
 
-        self.executable.chmod(0o755)
-        self.write_manifest({"copilot": self.approved_entry(sha256="0" * 64)})
-        with self.assertRaises(resolver.NativeExecutableError):
-            resolver.verified_executable("copilot")
+    def test_approved_path_allows_in_place_upgrade_without_reapproval(self):
+        entry = self.approved_entry()
+        self.write_manifest({"copilot": entry, "twg": entry})
+        self.executable.write_text("#!/bin/sh\nexit 2\n", encoding="utf-8")
+
+        for name in ("copilot", "twg"):
+            with self.subTest(name=name):
+                self.assert_approved_path(name, str(self.executable))
+
+    def test_approved_path_does_not_require_version_or_digest_metadata(self):
+        entry = self.approved_entry()
+        del entry["version"]
+        del entry["sha256"]
+        self.write_manifest({"copilot": entry, "twg": entry})
+
+        for name in ("copilot", "twg"):
+            with self.subTest(name=name):
+                self.assert_approved_path(name, str(self.executable))
+
+    def test_approved_symlink_path_allows_upgrade_target(self):
+        link = self.root / "current-tool"
+        link.symlink_to(self.executable)
+        self.write_manifest({"copilot": self.approved_entry(path=link)})
+        replacement = self.root / "next-tool"
+        replacement.write_text("#!/bin/sh\nexit 2\n", encoding="utf-8")
+        replacement.chmod(0o755)
+        link.unlink()
+        link.symlink_to(replacement)
+
+        self.assert_approved_path("copilot", str(replacement))
 
     def test_configured_absolute_path_wins_over_path_shadow(self):
         resolver = self.resolver()

@@ -176,17 +176,21 @@ this does not claim bit-identical builds or fully offline CI provisioning.
 
 New real `copilot` and `twg` launches require a local manifest selected by the
 non-secret `BT_NATIVE_EXECUTABLES` path. Missing/malformed approval, a missing or
-non-executable file, or changed bytes refuse before native execution/page-data
+non-executable file refuse before native execution/page-data
 dispatch. PATH alone is never approval. The valid empty
 [`examples/native-executables.json`](examples/native-executables.json) approves
 no tool; do not copy a real approval into the repository.
 
 An operator must first review each tool's source, distribution/license,
-version, payload and update behavior. Only then create a local manifest matching
+payload and update behavior, including trusting future upgrades at the approved
+path. Only then create a local manifest matching
 [`schemas/native-executables-v1.schema.json`](schemas/native-executables-v1.schema.json):
 `schema_version: 1`, `executables` with optional `copilot`/`twg` records containing
-an absolute `path`, lowercase SHA-256 `sha256`, nonempty `version`/`source`,
-`license_review: "approved"` and `approved: true`. Set its location explicitly:
+an absolute `path`, nonempty `source`, `license_review: "approved"` and
+`approved: true`. Optional `version` and lowercase SHA-256 `sha256` fields are
+historical metadata, not pins: ordinary upgrades and symlink-target replacements
+at an approved path do not require reapproval. Python dependency hash locks
+remain unchanged. Set the manifest location explicitly:
 
 ```bash
 export BT_NATIVE_EXECUTABLES=/path/to/operator-approved/native-executables.json
@@ -197,13 +201,14 @@ wrapper. Existing native login remains unchanged. Refusal messages identify
 approval remediation without exposing manifest contents. Do not mark an
 unknown/unreviewed tool approved merely to unblock a run.
 
-The check verifies launcher identity, **not** interpreter/package payload,
-child-process permissions, absence of self-update or OS isolation. Same-user
+The check approves the configured path, **not** exact executable bytes, versions,
+distribution integrity, interpreter/package payload, child-process permissions,
+absence of self-update or OS isolation. Same-user
 arbitrary execution remains trusted. Protocol support and local installation
 grant no data/network permission. Optional remote providers still need explicit
 authorization; local-only model inference is not required. Complete CLI
 eligibility and enforced no-network/child-process profiles remain unqualified
-follow-up work, not claims made by these digest checks.
+follow-up work, not claims made by these path checks.
 
 ### Run a review
 

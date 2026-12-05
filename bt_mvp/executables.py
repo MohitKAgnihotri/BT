@@ -1,6 +1,5 @@
-"""Approval and byte-identity checks for explicitly configured native tools."""
+"""Path approval checks for explicitly configured native tools."""
 
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -30,7 +29,7 @@ def _refuse(reason: str, cause: BaseException | None = None) -> NativeExecutable
 
 
 def verified_executable(name: str) -> str:
-    """Return the approved absolute path for a native executable or refuse."""
+    """Resolve an approved executable path, allowing upgrades at that path."""
     if name not in _SUPPORTED_EXECUTABLES:
         raise _refuse("Unsupported native executable; approve only 'copilot' or 'twg'.")
 
@@ -88,7 +87,6 @@ def verified_executable(name: str) -> str:
             raise _refuse(
                 f"The approved '{name}' path must resolve to an executable regular file."
             )
-        digest = hashlib.sha256(executable_path.read_bytes()).hexdigest()
     except NativeExecutableError:
         raise
     except OSError as exc:
@@ -98,9 +96,4 @@ def verified_executable(name: str) -> str:
             exc,
         )
 
-    if digest != entry["sha256"]:
-        raise _refuse(
-            f"The approved '{name}' executable digest does not match; review the "
-            "artifact and update the approval record only after verification."
-        )
     return str(executable_path)
