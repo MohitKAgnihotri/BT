@@ -8,10 +8,13 @@ from bt_mvp.rendering import diff_text
 from bt_mvp.workspace import WorkspaceConflict
 
 
-def register_routes(app, workspace, authorized, *, publisher=None):
+def register_routes(app, get_workspace, authorized, *, publisher=None):
     async def dispatch(request):
         if not authorized(request):
             return web.json_response({"error": "missing workspace header"}, status=403)
+        workspace = get_workspace()
+        if workspace is None:
+            return web.json_response({"error": "Open a page first"}, status=409)
         try:
             data = await request.json() if request.can_read_body else {}
             if not isinstance(data, dict):
@@ -25,6 +28,9 @@ def register_routes(app, workspace, authorized, *, publisher=None):
             action = request.match_info.get("action", "")
             entity_id = request.match_info.get("id")
             path = request.path
+            if (path == "/api/spec" or path.startswith("/api/publish/")
+                    or ("/edit/" in path and action == "apply")):
+                workspace._require_editable()
             if entity_id is not None:
                 collection = workspace.threads if "/threads/" in path else {
                     m.id: m for m in workspace.messages}

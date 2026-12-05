@@ -37,7 +37,7 @@ aside { padding: 16px; }
 .card-head { display: flex; align-items: center; gap: 10px; border-bottom: 1px solid var(--border); padding-bottom: 10px; margin-bottom: 12px; }
 .card-head h2 { font-size: 12px; margin: 0; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
 article { line-height: 1.65; overflow-wrap: anywhere; }
-.spec-section { scroll-margin-top: 120px; }
+.spec-section { scroll-margin-top: 120px; overflow-x: auto; }
 .anchor-highlight { background: var(--highlight); outline: 2px solid #b58b06; border-radius: 4px; }
 mark { background: var(--highlight); color: inherit; }
 pre { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--surface-2); padding: 10px; border-radius: 6px; }
@@ -66,6 +66,7 @@ a { color: var(--accent); }
 .message-body ul, .message-body ol { padding-left: 22px; }
 .mention { color: var(--accent); font-weight: 600; }
 .meta, .status, .typing { font-size: 12px; color: var(--muted); }
+.conversion-warning { margin: 16px 20px; padding: 12px; border: 1px solid #b58b06; background: var(--highlight); color: var(--text); overflow-wrap: anywhere; }
 .typing { padding: 8px; background: var(--accent-soft); border-radius: 5px; }
 .toolbar, #filters, #participants { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0; }
 .chip { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; padding: 3px 8px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface-2); }
@@ -81,6 +82,9 @@ textarea, input, select { min-width: 0; max-width: 100%; padding: 7px; border: 1
 textarea { width: 100%; min-height: 65px; }
 #spec-editor { min-height: 65vh; font-family: ui-monospace, monospace; }
 .drawer { background: var(--surface); border-bottom: 1px solid var(--border); padding: 16px 24px; }
+.opening { max-width: 760px; margin: 24px auto; padding: 24px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; overflow-wrap: anywhere; }
+#confluence-url { width: 100%; margin-bottom: 12px; }
+#import-preview { border-top: 1px solid var(--border); margin-top: 16px; }
 .diff-insert { background: var(--insert); } .diff-delete { background: var(--delete); text-decoration: line-through; }
 #error { padding: 12px; background: var(--danger-bg); }
 #publish-availability, #publish-status { margin: 8px 24px; }

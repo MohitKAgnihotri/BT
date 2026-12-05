@@ -1,15 +1,21 @@
 """Local-first HTTP shell for the collaborative workspace."""
 import argparse
 import asyncio
+from dataclasses import dataclass, asdict
 import json
 import os
 from pathlib import Path
 import sys
+import uuid
 
 from aiohttp import web
 
-from bt_mvp.confluence import ConfluenceReadError, fetch_page, fetch_draft
+from bt_mvp.confluence import ConfluenceReadError, fetch_page, fetch_draft, fetch_rich_page
+from bt_mvp.rich_document import normalize_rich_page, RichDocument
+from bt_mvp.rich_rendering import validate_rich_document
 from bt_mvp.demo import DemoAgent
+from bt_mvp.copilot import CopilotError
+from bt_mvp.publishing import Publisher, bind_source
 from bt_mvp.workspace import Workspace, render_workspace_report
 from bt_mvp.workspace_api import register_routes
 
@@ -21,12 +27,57 @@ _STATIC = Path(__file__).with_name("static")
 _ASSETS = {"app.js", "api.js", "document.js", "discussion.js", "history.js", "workspace.css"}
 
 
+@dataclass(frozen=True)
+class ImportPreview:
+    preview_id: str
+    mode: str
+    page: object
+    publication_source: object
+    rich_document: RichDocument | None
+
+
+def _read_rich_page(url):
+    page = fetch_rich_page(url)
+    document = normalize_rich_page(page)
+    validate_rich_document(document)
+    return page, document
+
+
 def create_workspace(markdown, *, title, source, copilot):
     return Workspace(copilot, title=title, markdown=markdown, source=source)
 
 
-def make_app(workspace, *, token=None, extra_hosts=None, publisher=None):
+def _read_page(url, *, include_html, allow_lossy=False):
+    page = fetch_page(url, allow_lossy=allow_lossy)
+    if len(page.body_markdown) > MAX_PAGE_CHARACTERS:
+        raise ValueError("spec exceeds the 40000-character limit")
+    html = None
+    if include_html and page.content_type == "page" and not page.lossy_conversion:
+        html = fetch_draft(url, draft=False)
+        if page.version != html.published_version:
+            raise ValueError("Source changed during import; reimport")
+    return page, html
+
+
+def _page_source(page):
+    source = {"url": page.source_url, "page_id": page.page_id, "version": page.version,
+              "type": page.content_type, "retrieved_at": page.retrieved_at.isoformat()}
+    if page.lossy_conversion:
+        source.update(text_only=True, lost_features=list(page.lost_features))
+    return source
+
+
+def make_app(workspace, *, token=None, extra_hosts=None, publisher=None,
+             demo=False, store_path=None):
     allowed_hosts = LOCAL_HOSTNAMES | {h.lower() for h in (extra_hosts or set())}
+    session = {"workspace": workspace}
+    preview = None
+    import_lock = asyncio.Lock()
+    provider = None
+    backend = None
+
+    def current_workspace():
+        return session["workspace"]
 
     @web.middleware
     async def host_guard(request, handler):
@@ -65,23 +116,31 @@ def make_app(workspace, *, token=None, extra_hosts=None, publisher=None):
     async def state(request):
         if token and not authorized(request):
             return web.json_response({"error": "missing workspace header"}, status=403)
-        return web.json_response(workspace.snapshot())
+        current = current_workspace()
+        return web.json_response(current.snapshot() if current else
+                                 {"needs_import": True, "demo": demo})
 
     async def report(request):
         if token and not authorized(request):
             return web.json_response({"error": "missing workspace header"}, status=403)
-        return web.Response(text=render_workspace_report(workspace), content_type="text/markdown")
+        current = current_workspace()
+        if current is None:
+            return web.json_response({"error": "Open a page first"}, status=409)
+        return web.Response(text=render_workspace_report(current), content_type="text/markdown")
 
     async def events(request):
         if not authorized(request, events=True):
             return web.json_response({"error": "missing workspace header"}, status=403)
+        current = current_workspace()
+        if current is None:
+            return web.json_response({"error": "Open a page first"}, status=409)
         response = web.StreamResponse(headers={"Content-Type": "text/event-stream",
                                                "Cache-Control": "no-store"})
         await response.prepare(request)
-        queue = workspace.subscribe()
+        queue = current.subscribe()
         try:
             await response.write(("data: " + json.dumps(
-                {"type": "snapshot", "state": workspace.snapshot()}) + "\n\n").encode())
+                {"type": "snapshot", "state": current.snapshot()}) + "\n\n").encode())
             while True:
                 try:
                     event = await asyncio.wait_for(queue.get(), 15)
@@ -92,21 +151,119 @@ def make_app(workspace, *, token=None, extra_hosts=None, publisher=None):
         except (ConnectionResetError, asyncio.CancelledError):
             pass
         finally:
-            workspace.unsubscribe(queue)
+            current.unsubscribe(queue)
         return response
 
+    async def import_page(request):
+        nonlocal preview, provider, backend
+        if not authorized(request):
+            return web.json_response({"error": "missing workspace header"}, status=403)
+        async with import_lock:
+            if current_workspace() is not None:
+                return web.json_response(
+                    {"error": "A review is already open; it cannot be replaced"}, status=409)
+            if request.method == "DELETE":
+                preview = None
+                return web.json_response({"ok": True})
+            try:
+                data = await request.json()
+                if not isinstance(data, dict):
+                    raise ValueError("JSON body must be an object")
+                if request.path.endswith("/preview"):
+                    preview = None
+                    if not isinstance(data.get("url"), str):
+                        raise ValueError("Provide a Confluence page URL")
+                    mode = data.get("mode", "markdown")
+                    if mode not in ("markdown", "rich"):
+                        raise ValueError("Review mode must be markdown or rich")
+                    if mode == "rich":
+                        page, document = await asyncio.to_thread(_read_rich_page, data["url"])
+                        preview = ImportPreview(uuid.uuid4().hex, mode, page, None, document)
+                        return web.json_response({
+                            "preview_id": preview.preview_id, "mode": "rich", "read_only": True,
+                            "title": page.title, "source_url": page.source_url, "version": page.version,
+                            "characters": sum(len(s.text) for s in document.sections), "type": "page",
+                            "fidelity": page.lossy_conversion, "lost_features": page.lost_features,
+                            "coverage": [asdict(c) for c in document.coverage],
+                        })
+                    page, html = await asyncio.to_thread(
+                        _read_page, data["url"], include_html=not demo, allow_lossy=True)
+                    preview_id = uuid.uuid4().hex
+                    preview = ImportPreview(preview_id, mode, page, html, None)
+                    return web.json_response({
+                        "preview_id": preview_id, "mode": mode, "title": page.title,
+                        "source_url": page.source_url, "version": page.version,
+                        "characters": len(page.body_markdown), "type": page.content_type,
+                        "text_only": page.lossy_conversion,
+                        "lost_features": list(page.lost_features),
+                    })
+                if preview is None or data.get("preview_id") != preview.preview_id:
+                    return web.json_response(
+                        {"error": "Page preview changed; load the page again"}, status=409)
+                if not demo and data.get("allow_copilot") is not True:
+                    raise ValueError("Confirm Copilot processing before starting the review")
+                page, html = preview.page, preview.publication_source
+                if preview.mode == "rich" and data.get("accept_rich_review") is not True:
+                    raise ValueError("Acknowledge read-only rich review and coverage limitations")
+                if (preview.mode == "markdown" and page.lossy_conversion
+                        and data.get("accept_text_only") is not True):
+                    raise ValueError("Acknowledge the incomplete text-only review before starting")
+                if backend is None:
+                    if demo:
+                        backend = DemoAgent()
+                    else:
+                        from bt_mvp.copilot import CopilotAcpClient
+                        client = CopilotAcpClient()
+                        backend = await client.__aenter__()
+                        provider = client
+                imported = (Workspace(backend, title=page.title, source={},
+                                      rich_document=preview.rich_document)
+                            if preview.mode == "rich" else
+                            create_workspace(page.body_markdown, title=page.title,
+                                             source=_page_source(page), copilot=backend))
+                imported.store_path = store_path
+                if demo:
+                    imported.source["demo"] = True
+                if html:
+                    bind_source(imported, html)
+                if store_path:
+                    imported._persist()
+                session["workspace"] = imported
+                preview = None
+                imported.start()
+                return web.json_response({"ok": True})
+            except (ValueError, ConfluenceReadError) as exc:
+                return web.json_response({"error": str(exc)}, status=400)
+            except (OSError, CopilotError):
+                return web.json_response(
+                    {"error": "Could not open the review; check native approval, "
+                              "authentication and workspace storage"}, status=503)
+
+    async def cleanup(app):
+        if workspace is None:
+            current = current_workspace()
+            if current is not None:
+                await current.close()
+            if provider is not None:
+                await provider.__aexit__(None, None, None)
+
+    app.on_cleanup.append(cleanup)
     app.router.add_get("/", index)
     app.router.add_get("/static/{name}", asset)
     app.router.add_get("/api/state", state)
     app.router.add_get("/api/events", events)
     app.router.add_get("/api/report", report)
-    register_routes(app, workspace, authorized, publisher=publisher)
+    app.router.add_post("/api/import/preview", import_page)
+    app.router.add_delete("/api/import/preview", import_page)
+    app.router.add_post("/api/import/confirm", import_page)
+    register_routes(app, current_workspace, authorized, publisher=publisher)
     return app
 
 
-async def serve(workspace, host, port, *, token=None, extra_hosts=None, publisher=None):
+async def serve(workspace, host, port, *, token=None, extra_hosts=None, publisher=None,
+                demo=False, store_path=None):
     runner = web.AppRunner(make_app(workspace, token=token, extra_hosts=extra_hosts,
-                                    publisher=publisher))
+                                    publisher=publisher, demo=demo, store_path=store_path))
     await runner.setup()
     await web.TCPSite(runner, host, port).start()
     return runner
@@ -145,28 +302,21 @@ def main(argv=None):
         print("Refusing to bind a non-local address without BT_WORKSPACE_TOKEN set.")
         return 1
     restoring = bool(args.store and Path(args.store).exists())
+    opening = not restoring and not args.spec and not args.page_url
     markdown, title, source = "", "Untitled spec", {}
     source_html = None
     try:
         if args.page_url:
-            page = fetch_page(args.page_url)
+            page, source_html = _read_page(args.page_url,
+                                          include_html=not restoring and not args.demo)
             markdown, title = page.body_markdown, page.title
-            source = {"url": page.source_url, "page_id": page.page_id, "version": page.version,
-                      "type": page.content_type,
-                      "retrieved_at": page.retrieved_at.isoformat()}
-            if not restoring and not args.demo and page.content_type == "page":
-                source_html = fetch_draft(args.page_url, draft=False)
-                if page.version != source_html.published_version:
-                    raise ValueError("Source changed during import; reimport")
+            source = _page_source(page)
         elif args.spec:
             markdown = Path(args.spec).read_text(encoding="utf-8")
             title, source = args.spec, {"file": args.spec}
-        elif not restoring:
-            print("Provide --spec or --page-url.")
-            return 1
         if len(markdown) > MAX_PAGE_CHARACTERS:
             raise ValueError("spec exceeds the 40000-character limit")
-        if not args.demo and not args.yes:
+        if not opening and not args.demo and not args.yes:
             print("The spec and discussion will be sent to Copilot under your account policy.")
             if not sys.stdin.isatty() or input("Type y to continue: ") != "y":
                 print("Transfer not confirmed; no Copilot session was started.")
@@ -177,33 +327,38 @@ def main(argv=None):
         return 1
 
     async def run():
-        if args.demo:
+        if opening:
+            backend = None
+        elif args.demo:
             backend = DemoAgent()
         else:
             from bt_mvp.copilot import CopilotAcpClient
             backend = await CopilotAcpClient().__aenter__()
         try:
-            workspace = (Workspace.restore(backend, args.store) if restoring else
+            workspace = (None if opening else
+                         Workspace.restore(backend, args.store) if restoring else
                          create_workspace(markdown, title=title, source=source, copilot=backend))
-            workspace.store_path = args.store
-            if args.demo:
+            if workspace is not None:
+                workspace.store_path = args.store
+            if args.demo and workspace is not None:
                 workspace.source = {**workspace.source, "demo": True}
-            from bt_mvp.publishing import Publisher, bind_source
             if source_html:
                 bind_source(workspace, source_html)
             extra = {os.environ["BT_PUBLIC_HOST"]} if os.environ.get("BT_PUBLIC_HOST") else set()
             runner = await serve(workspace, args.host, args.port, token=token, extra_hosts=extra,
-                                 publisher=Publisher() if not args.demo else None)
+                                 publisher=Publisher() if not args.demo else None,
+                                 demo=args.demo, store_path=args.store)
             print(f"Workspace running at http://{args.host}:{args.port}/ (Ctrl-C to stop)", flush=True)
-            if not workspace.messages:
+            if workspace is not None and not workspace.messages:
                 workspace.start()
             try:
                 await asyncio.Event().wait()
             finally:
-                await workspace.close()
+                if workspace is not None:
+                    await workspace.close()
                 await runner.cleanup()
         finally:
-            if not args.demo:
+            if backend is not None and not args.demo:
                 await backend.__aexit__(None, None, None)
 
     try:

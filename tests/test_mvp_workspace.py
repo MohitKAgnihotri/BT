@@ -18,6 +18,145 @@ def make_workspace(**kwargs):
 
 
 class WorkspaceTests(unittest.IsolatedAsyncioTestCase):
+    async def test_rich_review_keeps_discussion_but_cannot_mutate_source(self):
+        from tests.test_mvp_rich_document import rich_page
+        from bt_mvp.rich_document import normalize_rich_page
+        from bt_mvp.publishing import Publisher, bind_source
+        document = normalize_rich_page(rich_page())
+        workspace = Workspace(DemoAgent(delay=0), title="Rich", rich_document=document, source={})
+        self.addAsyncCleanup(workspace.close)
+        section = document.sections[0]
+        message = workspace.post_human_message("Review this", section=section.id,
+                                               anchor={"section_id": section.id},
+                                               recipients=["risk-reviewer"])
+        await workspace.wait_idle()
+        workspace.set_reaction(message.id, "human", "agree")
+        workspace.record_decision("accept", "Reviewed evidence only")
+        for operation in (lambda: workspace.edit_spec("# Replacement"),
+                          lambda: workspace.propose_section("risk-reviewer", section.id,
+                                                             section.digest, "# New", "Fix"),
+                          lambda: workspace.record_publication({"status": "verified"}),
+                          lambda: workspace.resolve_edit("forged", "applied"),
+                          lambda: bind_source(workspace, None)):
+            with self.assertRaisesRegex(ValueError, "[Rr]ich|read-only"):
+                operation()
+        workspace.source_binding = {"forged": True}
+        with self.assertRaisesRegex(ValueError, "[Rr]ich|read-only"):
+            await Publisher().prepare(workspace)
+        self.assertEqual(document.digest, workspace.document.digest)
+        self.assertEqual({"edit_spec": False, "apply_suggestions": False, "publish": False},
+                         workspace.capabilities)
+        self.assertFalse(workspace.snapshot()["publishing_available"])
+
+    async def test_rich_evidence_and_coverage_reach_every_mode(self):
+        from tests.test_mvp_rich_document import rich_page
+        from bt_mvp.rich_document import normalize_rich_page
+        prompts = []
+
+        class RecordingAgent:
+            async def run_role(self, role_id, prompt, **kwargs):
+                prompts.append(prompt)
+                return SimpleNamespace(text=json.dumps({"messages": [
+                    {"kind": "proposal", "body": "Textual improvement", "edit": "NEW",
+                     "suggestion": {"section_id": "forged", "replacement": "NEW"}}]}))
+
+        workspace = Workspace(RecordingAgent(), title="Rich",
+                              rich_document=normalize_rich_page(rich_page()), source={})
+        self.addAsyncCleanup(workspace.close)
+        workspace.start()
+        await workspace.wait_idle()
+        workspace.post_human_message("Explain", recipients=["risk-reviewer"])
+        await workspace.wait_idle()
+        workspace.start_debate_round()
+        await workspace.wait_idle()
+        workspace.request_synthesis()
+        await workspace.wait_idle()
+        self.assertGreaterEqual(len(prompts), 12)
+        for prompt in prompts:
+            self.assertIn('"kind": "table"', prompt)
+            self.assertIn("coverage", prompt)
+            self.assertIn("textual", prompt)
+            self.assertNotIn("PRIVATE ALTERNATE", prompt)
+            self.assertNotIn("complete replacement Markdown", prompt)
+            self.assertNotIn("Derived rich text", prompt)
+        self.assertTrue(all(m.edit is None and m.suggestion is None for m in workspace.messages))
+        report = render_workspace_report(workspace)
+        self.assertIn("colspan=2", report)
+        self.assertIn("unavailable", report)
+
+    async def test_rich_private_restore_validates_evidence_and_preserves_anchors(self):
+        import copy
+        import tempfile
+        from pathlib import Path
+        from tests.test_mvp_rich_document import rich_page
+        from bt_mvp.rich_document import normalize_rich_page
+        workspace = Workspace(DemoAgent(delay=0), title="Rich",
+                              rich_document=normalize_rich_page(rich_page()), source={})
+        self.addAsyncCleanup(workspace.close)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "workspace.json"
+            workspace.store_path = str(path)
+            section = workspace.document.sections[0]
+            workspace.post_human_message("Quote", anchor={"section_id": section.id},
+                                         section=section.id, recipients=[])
+            workspace.record_decision("accept", "Evidence")
+            stored = json.loads(path.read_text())
+            self.assertEqual(3, stored["format_version"])
+            self.assertNotIn("body_html", json.dumps(workspace.snapshot()))
+            self.assertIn("PRIVATE ALTERNATE", path.read_text())
+            restored = Workspace.restore(DemoAgent(delay=0), str(path))
+            self.addAsyncCleanup(restored.close)
+            self.assertEqual(workspace.document, restored.document)
+            self.assertEqual(workspace.snapshot()["threads"], restored.snapshot()["threads"])
+            self.assertFalse(restored.capabilities["edit_spec"])
+            self.assertFalse(restored._tasks)
+            for mutate in (lambda d: d["rich_source"].update(digest="wrong"),
+                           lambda d: d["rich_source"].update(normalizer_version="unknown"),
+                           lambda d: d["rich_source"]["nodes"][0].update(text="tampered"),
+                           lambda d: d["document"]["evidence"]["nodes"][0].update(text="tampered"),
+                           lambda d: d["document"].update(kind="markdown"),
+                           lambda d: d.update(format_version=2)):
+                altered = copy.deepcopy(stored)
+                mutate(altered)
+                path.write_text(json.dumps(altered))
+                before = path.read_bytes()
+                with self.assertRaises(ValueError):
+                    Workspace.restore(DemoAgent(delay=0), str(path))
+                self.assertEqual(before, path.read_bytes())
+
+    async def test_rich_textual_proposal_can_be_rejected_without_executable_edit(self):
+        from tests.test_mvp_rich_document import rich_page
+        from bt_mvp.rich_document import normalize_rich_page
+        workspace = Workspace(DemoAgent(delay=0), title="Rich",
+                              rich_document=normalize_rich_page(rich_page()), source={})
+        self.addAsyncCleanup(workspace.close)
+        proposal = workspace._add_message("risk-reviewer", "proposal", "Consider an alternative")
+        workspace.resolve_edit(proposal.id, "rejected")
+        self.assertEqual("rejected", proposal.edit_status)
+        self.assertIsNone(proposal.edit)
+
+    async def test_text_only_limits_reach_every_reviewer_synthesis_and_report(self):
+        prompts = []
+
+        class RecordingAgent(DemoAgent):
+            async def run_role(self, role_id, prompt, *, timeout_seconds, on_text=None):
+                prompts.append(prompt)
+                return await super().run_role(role_id, prompt, timeout_seconds=timeout_seconds,
+                                              on_text=on_text)
+
+        workspace = Workspace(RecordingAgent(delay=0), title="Limited review", markdown=SPEC,
+                              source={"text_only": True, "lost_features": ["media"]})
+        self.addAsyncCleanup(workspace.close)
+        workspace.start()
+        await workspace.wait_idle()
+        workspace.request_synthesis()
+        await workspace.wait_idle()
+        self.assertEqual(6, len(prompts))
+        for prompt in prompts:
+            self.assertIn("Text-only review", prompt)
+            self.assertIn('"media"', prompt)
+        self.assertIn("Text-only review", render_workspace_report(workspace))
+
     async def test_report_preserves_leading_code_indentation(self):
         workspace = make_workspace()
         self.addAsyncCleanup(workspace.close)

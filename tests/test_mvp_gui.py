@@ -6,13 +6,27 @@ from datetime import datetime, timezone
 from aiohttp.test_utils import TestClient, TestServer
 
 from bt_mvp.gui import DemoAgent, create_workspace, make_app
-from bt_mvp.confluence import ConfluencePage
+from bt_mvp.confluence import ConfluencePage, ConfluenceReadError
 
 
 SPEC = "# Spec\n\n## Goals\n\nBuild it.\n"
 
 
 class GuiImportTests(unittest.TestCase):
+    def test_no_source_opens_url_entry_without_starting_copilot(self):
+        from bt_mvp.gui import main
+        observed = []
+
+        async def serve(workspace, *args, **kwargs):
+            observed.append(workspace)
+            raise KeyboardInterrupt()
+
+        with patch("bt_mvp.copilot.CopilotAcpClient",
+                   side_effect=AssertionError("Copilot must wait for browser consent")), \
+                patch("bt_mvp.gui.serve", side_effect=serve):
+            self.assertEqual(0, main([]))
+        self.assertEqual([None], observed)
+
     def test_live_document_import_is_review_only_and_skips_classic_html_binding(self):
         from bt_mvp.gui import main
         url = "https://example.atlassian.net/wiki/spaces/ENG/pages/12345/Design"
@@ -43,6 +57,191 @@ async def make_client(test_case):
     test_case.addAsyncCleanup(client.close)
     test_case.addAsyncCleanup(workspace.close)
     return client, workspace
+
+
+class BrowserImportApiTests(unittest.IsolatedAsyncioTestCase):
+    async def test_rich_preview_consent_invalidation_and_readonly_api(self):
+        from tests.test_mvp_rich_document import rich_page
+        with patch("bt_mvp.gui.fetch_rich_page", return_value=rich_page()), \
+                patch("bt_mvp.gui.fetch_page", side_effect=AssertionError("HTML only")):
+            response = await self.client.post("/api/import/preview",
+                json={"url": self.url, "mode": "rich"}, headers=self.headers)
+            self.assertEqual(200, response.status)
+            preview = await response.json()
+            self.assertTrue(preview["read_only"])
+            self.assertIsNone(preview["fidelity"])
+            self.assertNotIn("PRIVATE ALTERNATE", str(preview))
+            self.factory.assert_not_called()
+            for value in (None, False, "true", 1):
+                denied = await self.client.post("/api/import/confirm", json={
+                    "preview_id": preview["preview_id"], "allow_copilot": True,
+                    "accept_rich_review": value}, headers=self.headers)
+                self.assertEqual(400, denied.status)
+            self.factory.assert_not_called()
+            invalidated = await self.client.delete("/api/import/preview", headers=self.headers)
+            self.assertEqual(200, invalidated.status)
+            stale = await self.client.post("/api/import/confirm", json={
+                "preview_id": preview["preview_id"], "allow_copilot": True,
+                "accept_rich_review": True}, headers=self.headers)
+            self.assertEqual(409, stale.status)
+            response = await self.client.post("/api/import/preview",
+                json={"url": self.url, "mode": "rich"}, headers=self.headers)
+            preview = await response.json()
+        confirmed = await self.client.post("/api/import/confirm", json={
+            "preview_id": preview["preview_id"], "allow_copilot": True,
+            "accept_rich_review": True}, headers=self.headers)
+        self.assertEqual(200, confirmed.status)
+        state = await (await self.client.get("/api/state")).json()
+        self.assertEqual("rich", state["document"]["kind"])
+        self.assertNotIn("body_html", str(state))
+        self.assertNotIn("PRIVATE ALTERNATE", str(state))
+        for path, body in (("/api/spec", {"markdown": "# New", "expected_version": 1}),
+                           ("/api/messages/forged/edit/apply", {"expected_version": 1}),
+                           ("/api/publish/prepare", {}), ("/api/publish/confirm", {})):
+            method = self.client.put if path == "/api/spec" else self.client.post
+            denied = await method(path, json=body, headers=self.headers)
+            self.assertEqual(400, denied.status)
+        self.assertEqual(200, (await self.client.post("/api/decision",
+            json={"outcome": "accept", "rationale": "Evidence", "expected_version": 1},
+            headers=self.headers)).status)
+        self.assertEqual(200, (await self.client.get("/api/report")).status)
+
+    async def test_invalid_mode_and_unauthorized_invalidation_are_rejected(self):
+        self.assertEqual(403, (await self.client.delete("/api/import/preview")).status)
+        for mode in ("unknown", None, 1, []):
+            response = await self.client.post("/api/import/preview",
+                json={"url": self.url, "mode": mode}, headers=self.headers)
+            self.assertEqual(400, response.status)
+        self.factory.assert_not_called()
+
+    async def test_text_only_import_requires_separate_acknowledgment_and_persists_limits(self):
+        import tempfile
+        from pathlib import Path
+        from dataclasses import replace
+        from bt_mvp.workspace import Workspace
+        from bt_mvp.publishing import Publisher, PublishUnsupported
+
+        self.page = replace(self.page, content_type="page", lossy_conversion=True,
+                            lost_features=("media", "macro:nested-table"))
+        with tempfile.TemporaryDirectory() as directory:
+            path = str(Path(directory) / "workspace.json")
+            async with TestClient(TestServer(make_app(None, store_path=path))) as client:
+                self.client = client
+                with patch("bt_mvp.gui.fetch_draft",
+                           side_effect=ValueError("Incomplete import must not bind HTML")):
+                    preview = await self.preview()
+                self.assertTrue(preview["text_only"])
+                self.assertEqual(["media", "macro:nested-table"], preview["lost_features"])
+                for acknowledgment in (None, False, "true", 1):
+                    response = await client.post("/api/import/confirm", json={
+                        "preview_id": preview["preview_id"], "allow_copilot": True,
+                        "accept_text_only": acknowledgment}, headers=self.headers)
+                    self.assertEqual(400, response.status)
+                self.factory.assert_not_called()
+                response = await client.post("/api/import/confirm", json={
+                    "preview_id": preview["preview_id"], "allow_copilot": True,
+                    "accept_text_only": True}, headers=self.headers)
+                self.assertEqual(200, response.status)
+                state = await (await client.get("/api/state")).json()
+                self.assertEqual(SPEC, state["spec"]["markdown"])
+                self.assertTrue(state["source"]["text_only"])
+                self.assertFalse(state["publishing_available"])
+                restored = Workspace.restore(DemoAgent(), path, roles={})
+                self.addAsyncCleanup(restored.close)
+                self.assertEqual(["media", "macro:nested-table"],
+                                 restored.snapshot()["source"]["lost_features"])
+                restored.record_decision("accept", "Reviewed converted text only")
+                with self.assertRaises(PublishUnsupported):
+                    await Publisher().prepare(restored)
+
+    async def asyncSetUp(self):
+        self.url = "https://example.atlassian.net/wiki/spaces/ENG/pages/12345/Design"
+        self.page = ConfluencePage(self.url, "12345", "Design", "live_doc", "7",
+                                  SPEC, False, datetime.now(timezone.utc))
+        self.backend = DemoAgent(delay=0)
+        provider = MagicMock()
+        provider.__aenter__ = AsyncMock(return_value=self.backend)
+        provider.__aexit__ = AsyncMock()
+        self.provider = provider
+        native = patch("bt_mvp.copilot.CopilotAcpClient", return_value=provider)
+        self.factory = native.start()
+        self.addCleanup(native.stop)
+        self.client = TestClient(TestServer(make_app(None)))
+        await self.client.start_server()
+        self.addAsyncCleanup(self.client.close)
+        self.headers = {"x-bt-workspace": "1"}
+
+    async def preview(self):
+        with patch("bt_mvp.gui.fetch_page", return_value=self.page):
+            response = await self.client.post("/api/import/preview",
+                json={"url": self.url}, headers=self.headers)
+        self.assertEqual(200, response.status)
+        return await response.json()
+
+    async def test_preview_requires_consent_before_any_copilot_processing(self):
+        denied = await self.client.post("/api/import/preview", json={"url": self.url})
+        self.assertEqual(403, denied.status)
+        preview = await self.preview()
+        self.assertEqual("Design", preview["title"])
+        self.assertEqual("7", preview["version"])
+        self.assertEqual(len(SPEC), preview["characters"])
+        self.assertNotIn(SPEC, str(preview))
+        self.factory.assert_not_called()
+        state = await (await self.client.get("/api/state")).json()
+        self.assertTrue(state["needs_import"])
+        blocked = await self.client.post("/api/debate", headers=self.headers)
+        self.assertEqual(409, blocked.status)
+        for consent in (False, None, "true", 1):
+            response = await self.client.post("/api/import/confirm",
+                json={"preview_id": preview["preview_id"], "allow_copilot": consent},
+                headers=self.headers)
+            self.assertEqual(400, response.status)
+        self.factory.assert_not_called()
+        response = await self.client.post("/api/import/confirm",
+            json={"preview_id": preview["preview_id"], "allow_copilot": True},
+            headers=self.headers)
+        self.assertEqual(200, response.status)
+        state = await (await self.client.get("/api/state")).json()
+        self.assertEqual(SPEC, state["spec"]["markdown"])
+        self.assertEqual("12345", state["source"]["page_id"])
+        self.assertFalse(state["publishing_available"])
+        self.provider.__aenter__.assert_awaited_once()
+
+    async def test_invalid_or_failed_import_keeps_opening_screen_and_backend_stopped(self):
+        for body in ([], {"url": 42}, {"url": "http://localhost/private"}):
+            response = await self.client.post("/api/import/preview", json=body,
+                                             headers=self.headers)
+            self.assertEqual(400, response.status)
+        with patch("bt_mvp.gui.fetch_page",
+                   side_effect=ConfluenceReadError("Confluence page read failed")):
+            response = await self.client.post("/api/import/preview",
+                json={"url": self.url}, headers=self.headers)
+        self.assertEqual(400, response.status)
+        self.assertIn("Confluence", (await response.json())["error"])
+        state = await (await self.client.get("/api/state")).json()
+        self.assertTrue(state["needs_import"])
+        self.factory.assert_not_called()
+
+    async def test_preview_cannot_be_reused_or_replace_a_running_review(self):
+        old = await self.preview()
+        current = await self.preview()
+        stale = await self.client.post("/api/import/confirm",
+            json={"preview_id": old["preview_id"], "allow_copilot": True},
+            headers=self.headers)
+        self.assertEqual(409, stale.status)
+        responses = await asyncio.gather(*[
+            self.client.post("/api/import/confirm",
+                json={"preview_id": current["preview_id"], "allow_copilot": True},
+                headers=self.headers) for _ in range(2)])
+        self.assertEqual([200, 409], sorted(response.status for response in responses))
+        before = await (await self.client.get("/api/state")).json()
+        response = await self.client.post("/api/import/preview",
+            json={"url": self.url}, headers=self.headers)
+        self.assertEqual(409, response.status)
+        after = await (await self.client.get("/api/state")).json()
+        self.assertEqual(before["id"], after["id"])
+        self.assertEqual(before["spec"], after["spec"])
+        self.provider.__aenter__.assert_awaited_once()
 
 
 class GuiApiTests(unittest.IsolatedAsyncioTestCase):

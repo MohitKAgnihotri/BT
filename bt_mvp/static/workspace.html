@@ -11,7 +11,7 @@
   <header>
     <div class="brand"><span class="logo" aria-hidden="true">BT</span>
       <h1 id="title">BT workspace</h1><span id="spec-version"></span></div>
-    <nav class="workspace-actions" aria-label="Workspace actions">
+    <nav class="workspace-actions" aria-label="Workspace actions" hidden>
       <div class="toolbar">
         <button id="edit-toggle">Edit spec</button>
         <button id="history-toggle">Page history</button>
@@ -30,7 +30,53 @@
   </header>
   <p id="publish-availability" class="status"></p>
   <p id="publish-status" class="status" role="status"></p>
+  <p id="source-warning" class="conversion-warning" role="note" hidden></p>
   <p id="error" role="alert" hidden></p>
+  <section id="open-page" class="opening" aria-labelledby="open-page-title" hidden>
+    <h2 id="open-page-title">Open a Confluence page</h2>
+    <p>Paste a page link to start a new review. Your installed Confluence reader
+      uses its existing authentication. No Confluence changes are published.</p>
+    <form id="import-form">
+      <label for="confluence-url">Confluence page URL</label>
+      <input id="confluence-url" type="url" required
+        placeholder="https://your-site.atlassian.net/wiki/spaces/SPACE/pages/12345/Title">
+      <label for="review-mode">Review mode</label>
+      <select id="review-mode">
+        <option value="markdown">Markdown</option>
+        <option value="rich">Rich review (read-only)</option>
+      </select>
+      <button id="import-open" class="primary">Open review</button>
+    </form>
+    <p id="import-status" class="status" role="status"></p>
+    <form id="import-preview" hidden>
+      <h3 id="import-title"></h3>
+      <p id="import-source"></p>
+      <p id="import-details"></p>
+      <div id="import-limits" hidden>
+        <p id="import-warning" class="conversion-warning" role="note"></p>
+        <label>
+          <input id="accept-text-only" type="checkbox">
+          I understand this is a text-only review; omitted content is not reviewed
+          and Confluence publishing is disabled
+        </label>
+      </div>
+      <div id="rich-limits" hidden>
+        <p id="rich-coverage" class="conversion-warning" role="note"></p>
+        <label><input id="accept-rich-review" type="checkbox">
+          I understand this review is read-only and unavailable, opaque or unsupported
+          content is not fully reviewed. Editing and publishing are disabled.
+        </label>
+      </div>
+      <label id="import-consent">
+        <input id="allow-copilot" type="checkbox" required>
+        Allow Copilot to process this page and review discussion
+      </label>
+      <p id="import-disclosure">This sends the page and discussion to Copilot under
+        your account policy. It uses Copilot capacity and starts the initial reviews.</p>
+      <button id="import-confirm" class="primary">Start review</button>
+      <button id="import-cancel" type="button">Cancel</button>
+    </form>
+  </section>
   <section id="token-form" class="drawer" hidden>
     <form><label>Workspace token <input id="token" type="password" autocomplete="off"></label>
       <button>Connect</button></form>
@@ -49,7 +95,7 @@
   </section>
   <section id="history" class="drawer" hidden></section>
   <section id="publish" class="drawer" hidden></section>
-  <main>
+  <main hidden>
     <section id="page-pane" aria-label="Spec page">
       <div class="card-head"><h2>Spec</h2></div>
       <div id="edit-pane" hidden>

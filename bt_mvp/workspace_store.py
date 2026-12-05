@@ -24,8 +24,12 @@ def save_workspace(snapshot: dict, path: str) -> None:
 def load_workspace(path: str) -> dict:
     with open(path, encoding="utf-8") as handle:
         data = json.load(handle)
-    if data.get("format_version", 1) not in (1, 2):
+    if not isinstance(data, dict) or data.get("format_version", 1) not in (1, 2, 3):
         raise ValueError("unsupported workspace format")
+    rich = data.get("document", {}).get("kind") == "rich"
+    if ((data.get("format_version") == 3) != rich
+            or ("rich_source" in data and not rich)):
+        raise ValueError("inconsistent workspace document kind")
     return data
 
 

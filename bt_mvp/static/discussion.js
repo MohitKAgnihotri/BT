@@ -310,9 +310,16 @@ export function renderDiscussion(state, filters) {
         message.append(renderDiff(m.suggestion.diff));
         if (m.edit_status === "pending") {
           for (const [action, label] of [["apply", "Accept suggestion"], ["reject", "Reject suggestion"]])
+            if (action !== "apply" || state.capabilities?.apply_suggestions !== false)
             message.append(button(label, () => post(`/api/messages/${m.id}/edit/${action}`,
               {expected_version: state.spec.version})));
         } else message.append(node("p", `Suggestion ${m.edit_status}`, "status"));
+      } else if (state.document?.kind === "rich" && m.kind === "proposal") {
+        message.append(node("p", "Textual suggestion only; rich source is read-only.", "status"));
+        if (m.edit_status === "pending")
+          message.append(button("Reject suggestion", () => post(`/api/messages/${m.id}/edit/reject`,
+            {expected_version: state.spec.version})));
+        else message.append(node("p", `Suggestion ${m.edit_status}`, "status"));
       } else if (m.edit) message.append(node("p", "Legacy whole-spec proposal: request a section suggestion.", "status"));
       if (m.kind === "question" && !m.answered && m.addressed_to.includes("human"))
         message.append(button("Mark answered", () => post(`/api/messages/${m.id}/answer`, {})));

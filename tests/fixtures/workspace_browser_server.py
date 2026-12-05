@@ -1,19 +1,64 @@
 """Real HTTP workspace with an offline agent; used only by browser tests."""
 import asyncio
+from contextlib import ExitStack
+from dataclasses import replace
+from datetime import datetime, timezone
 from pathlib import Path
+import json
+import subprocess
 import sys
+from unittest.mock import AsyncMock, MagicMock, patch
 
 from aiohttp import web
 
 from bt_mvp.gui import DemoAgent, create_workspace, make_app
 from bt_mvp.publishing import Publisher, bind_source
+from bt_mvp.confluence import ConfluencePage, ConfluenceReadError, fetch_rich_page
 
 
 async def main():
+    patches = ExitStack()
     workspace = create_workspace("# Goals\n\nHi 😀 hi hi. Build it.\n\n# Ops\n\nOwn it.\n",
                                  title="Browser spec", source={"demo": True},
                                  copilot=DemoAgent(delay=0.4))
     publisher = None
+    store_path = None
+    if "--import-fixture" in sys.argv:
+        workspace = None
+        store_path = str(Path(sys.argv[1], "workspace.json"))
+
+        def fetch(url, *, allow_lossy=False):
+            if url.endswith("/Unavailable"):
+                raise ConfluenceReadError("Page unavailable; check access and try again")
+            page = ConfluencePage(url, "12345", "Imported design", "live_doc", "7",
+                                  "# Goals\n\nBuild it.\n", False, datetime.now(timezone.utc))
+            if url.endswith("/Rich"):
+                return replace(page, lossy_conversion=True,
+                               lost_features=("media", "macro:nested-table"))
+            return page
+
+        provider = MagicMock()
+        provider.__aenter__ = AsyncMock(return_value=DemoAgent(delay=0.1))
+        provider.__aexit__ = AsyncMock()
+        patches.enter_context(patch("bt_mvp.gui.fetch_page", side_effect=fetch))
+        def rich_native(args, **kwargs):
+            output = Path(args[args.index("--output-file") + 1])
+            body = Path(__file__).with_name("confluence-rich.html").read_text()
+            body = body.replace("<td>A</td>", "<td>😀 cell cell</td>")
+            body += ('<script>alert("bad")</script><img src="https://invalid.example/media">'
+                     '<p onclick="alert(1)"><a href="javascript:alert(1)">Unsafe link</a></p>')
+            body += "<pre>\ncode\r\nnext</pre><table><tr>" + "<td>Wide</td>" * 30 + "</tr></table>"
+            body += ("<p><strong>Do</strong> <em>not</em> deploy.</p>"
+                     "<p>A <span>normal</span> inline word.</p>")
+            output.write_text(body)
+            return subprocess.CompletedProcess(args, 0, json.dumps({"data": {
+                "id": "12345", "title": "Imported rich design", "type": "page",
+                "externalUrl": args[4], "metadata": {"version": {"number": 7}},
+                "body": {"format": "html", "outputFile": str(output)}}}), "")
+
+        patches.enter_context(patch("bt_mvp.gui.fetch_rich_page",
+            side_effect=lambda url: fetch_rich_page(url, runner=rich_native)))
+        patches.enter_context(patch("bt_mvp.copilot.CopilotAcpClient", return_value=provider))
     if "--publish-fixture" in sys.argv:
         from tests.test_mvp_publishing import NativeFixture, URL
         native = NativeFixture()
@@ -24,7 +69,7 @@ async def main():
         workspace.source = {"url": URL, "page_id": "12345", "version": "7"}
         bind_source(workspace, native.fetch(URL, draft=False))
         publisher = Publisher(adapter=native)
-    runner = web.AppRunner(make_app(workspace, publisher=publisher))
+    runner = web.AppRunner(make_app(workspace, publisher=publisher, store_path=store_path))
     await runner.setup()
     site = web.TCPSite(runner, "127.0.0.1", 0)
     await site.start()
@@ -33,8 +78,10 @@ async def main():
     try:
         await asyncio.Event().wait()
     finally:
-        await workspace.close()
+        if workspace is not None:
+            await workspace.close()
         await runner.cleanup()
+        patches.close()
 
 
 if __name__ == "__main__":

@@ -8,7 +8,7 @@ import time
 import unittest
 from urllib.request import urlopen
 
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -31,7 +31,8 @@ class WorkspaceBrowserTests(unittest.TestCase):
         self.process = subprocess.Popen(
             [sys.executable, "-m", "tests.fixtures.workspace_browser_server",
              self.scratch.name] + (["--publish-fixture"] if
-                 self._testMethodName.startswith("test_publish_") else []),
+                  self._testMethodName.startswith("test_publish_") else []) +
+                  (["--import-fixture"] if self._testMethodName.startswith("test_import_") else []),
             cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
             text=True)
         self.addCleanup(self.stop_server)
@@ -53,7 +54,161 @@ class WorkspaceBrowserTests(unittest.TestCase):
         self.dialogs = []
         self.page.on("dialog", lambda dialog: (self.dialogs.append(dialog.type), dialog.dismiss()))
         self.page.goto(self.url)
-        self.page.locator("#document .spec-section").first.wait_for()
+        if not self._testMethodName.startswith("test_import_"):
+            self.page.locator("#document .spec-section").first.wait_for()
+
+    def test_import_previews_then_requires_consent_before_opening_review(self):
+        page = self.page
+        expect(page.get_by_label("Confluence page URL", exact=True)).to_be_visible()
+        page.get_by_label("Confluence page URL", exact=True).fill(
+            "https://example.atlassian.net/wiki/spaces/ENG/pages/12345/Design")
+        page.get_by_role("button", name="Open review", exact=True).click()
+        expect(page.locator("#import-preview")).to_contain_text("Imported design")
+        self.assertTrue(page.request.get(self.url + "api/state").json()["needs_import"])
+        page.get_by_role("button", name="Start review", exact=True).click()
+        self.assertTrue(page.request.get(self.url + "api/state").json()["needs_import"])
+        page.get_by_label("Allow Copilot to process this page and review discussion").check()
+        page.get_by_role("button", name="Start review", exact=True).click()
+        expect(page.locator("#document")).to_contain_text("Build it.")
+        expect(page.locator("#title")).to_have_text("Imported design")
+        self.assertFalse(page.locator("#open-page").is_visible())
+        expect(page.locator(".message").first).to_be_visible()
+        page.reload()
+        expect(page.locator("#document")).to_contain_text("Build it.")
+        self.assertFalse(page.locator("#open-page").is_visible())
+        self.assertEqual([], self.dialogs)
+
+    def test_import_rich_review_preserves_tables_quotes_coverage_and_readonly_controls(self):
+        page = self.page
+        requests = []
+        page.on("request", lambda request: requests.append(request.url))
+        page.get_by_label("Confluence page URL", exact=True).fill(
+            "https://example.atlassian.net/wiki/spaces/ENG/pages/12345/Rich")
+        page.get_by_label("Review mode", exact=True).select_option("rich")
+        page.get_by_role("button", name="Open review", exact=True).click()
+        expect(page.locator("#rich-coverage")).to_contain_text("unavailable")
+        expect(page.locator("#rich-coverage")).to_contain_text("unknown")
+        consent = page.locator("#allow-copilot")
+        acknowledgment = page.locator("#accept-rich-review")
+        expect(consent).not_to_be_checked()
+        expect(acknowledgment).not_to_be_checked()
+        consent.check()
+        page.get_by_role("button", name="Start review", exact=True).click()
+        self.assertTrue(page.request.get(self.url + "api/state").json()["needs_import"])
+        acknowledgment.check()
+        page.get_by_label("Review mode", exact=True).select_option("markdown")
+        expect(page.locator("#import-preview")).not_to_be_visible()
+        page.get_by_label("Review mode", exact=True).select_option("rich")
+        page.get_by_role("button", name="Open review", exact=True).click()
+        expect(acknowledgment).not_to_be_checked()
+        consent.check()
+        acknowledgment.check()
+        page.get_by_role("button", name="Start review", exact=True).click()
+        expect(page.locator("#document")).to_contain_text("Legacy cell")
+        expect(page.locator("#document")).to_contain_text("Nested cell")
+        expect(page.locator("#document")).to_contain_text("Do not deploy.")
+        inline = page.locator("#document p").filter(has_text="A normal inline word.").locator("span")
+        self.assertEqual("inline", inline.evaluate("el => getComputedStyle(el).display"))
+        expect(page.locator("#source-warning")).to_contain_text("Rich read-only")
+        expect(page.locator("#edit-toggle")).to_be_disabled()
+        expect(page.locator("#publish-toggle")).to_be_disabled()
+        self.assertEqual(0, page.locator("#document img, #document iframe, #document input, #document script").count())
+        self.assertEqual("2", page.locator("#document th").first.get_attribute("colspan"))
+        snapshot = page.request.get(self.url + "api/state").json()
+        for section in snapshot["document"]["rendered"]:
+            self.assertEqual(section["text"], page.locator(
+                f'[data-section="{section["section_id"]}"]').text_content())
+        page.evaluate("""() => {
+          const text = [...document.querySelectorAll('#document td')]
+            .find(el => el.textContent === '😀 cell cell').firstChild;
+          const range = document.createRange();
+          range.setStart(text, 3); range.setEnd(text, 7);
+          const selection = getSelection(); selection.removeAllRanges(); selection.addRange(range);
+          document.dispatchEvent(new Event('mouseup'));
+        }""")
+        page.get_by_role("button", name="Comment on selection").click()
+        expect(page.locator("#selected-quote")).to_have_text("cell")
+        page.locator("#comment-body").fill("Rich cell note")
+        page.get_by_role("button", name="Post comment", exact=True).click()
+        expect(page.locator(".message").filter(has_text="Rich cell note")).to_be_visible()
+        state = page.request.get(self.url + "api/state").json()
+        thread = next(t for t in state["threads"] if t["title"] == "Rich cell note")
+        self.assertEqual("cell", thread["anchor"]["quote"])
+        self.assertFalse(thread["outdated"])
+        page.reload()
+        expect(page.locator("#source-warning")).to_contain_text("unavailable")
+        expect(page.locator(".message").filter(has_text="Rich cell note")).to_be_visible()
+        page.set_viewport_size({"width": 390, "height": 600})
+        self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), 390)
+        denied = page.request.put(self.url + "api/spec", data={
+            "markdown": "# forged", "expected_version": 1}, headers={"x-bt-workspace": "1"})
+        self.assertEqual(400, denied.status)
+        self.assertTrue(all(url.startswith(self.url) for url in requests), requests)
+        self.assertEqual([], self.dialogs)
+
+    def test_import_mode_change_while_invalidation_waits_does_not_open_an_unrequested_preview(self):
+        page = self.page
+        page.get_by_label("Confluence page URL", exact=True).fill(
+            "https://example.atlassian.net/wiki/spaces/ENG/pages/12345/Design")
+        expect(page.locator("#import-open")).to_be_enabled()
+        page.evaluate("""() => {
+          const fetch = window.fetch;
+          window.fetch = async (...args) => {
+            if (args[1]?.method === 'DELETE') {
+              await new Promise(resolve => setTimeout(resolve, 300));
+            }
+            return fetch(...args);
+          };
+        }""")
+        page.get_by_role("button", name="Open review", exact=True).click()
+        page.get_by_label("Review mode", exact=True).select_option("rich")
+        expect(page.locator("#import-open")).to_be_enabled()
+        page.wait_for_timeout(500)
+        expect(page.locator("#import-preview")).not_to_be_visible()
+
+    def test_import_text_only_warns_requires_acknowledgment_and_keeps_warning_after_reload(self):
+        page = self.page
+        field = page.get_by_label("Confluence page URL", exact=True)
+        field.fill("https://example.atlassian.net/wiki/spaces/ENG/pages/12345/Rich")
+        page.get_by_role("button", name="Open review", exact=True).click()
+        expect(page.locator("#import-warning")).to_contain_text("macro:nested-table")
+        expect(page.locator("#import-warning")).to_contain_text("media")
+        acknowledgment = page.get_by_label("I understand this is a text-only review", exact=False)
+        self.assertFalse(acknowledgment.is_checked())
+        page.get_by_label("Allow Copilot to process this page and review discussion").check()
+        page.get_by_role("button", name="Start review", exact=True).click()
+        self.assertTrue(page.request.get(self.url + "api/state").json()["needs_import"])
+        acknowledgment.check()
+        page.get_by_role("button", name="Cancel", exact=True).click()
+        page.get_by_role("button", name="Open review", exact=True).click()
+        expect(acknowledgment).not_to_be_checked()
+        page.get_by_label("Allow Copilot to process this page and review discussion").check()
+        acknowledgment.check()
+        page.get_by_role("button", name="Start review", exact=True).click()
+        expect(page.locator("#document")).to_contain_text("Build it.")
+        page.reload()
+        expect(page.locator("#source-warning")).to_contain_text("Text-only review")
+        expect(page.locator("#source-warning")).to_contain_text("macro:nested-table")
+        expect(page.locator("#publish-toggle")).to_be_disabled()
+        expect(page.locator("#publish-availability")).to_contain_text("Text-only")
+        self.assertEqual([], self.dialogs)
+
+    def test_import_error_can_be_corrected_and_preview_cancelled(self):
+        page = self.page
+        page.set_viewport_size({"width": 390, "height": 600})
+        field = page.get_by_label("Confluence page URL", exact=True)
+        expect(field).to_be_visible()
+        field.fill("https://example.atlassian.net/wiki/spaces/ENG/pages/12345/Unavailable")
+        page.get_by_role("button", name="Open review", exact=True).click()
+        expect(page.get_by_role("alert")).to_contain_text("Page unavailable")
+        expect(page.get_by_role("button", name="Open review", exact=True)).to_be_enabled()
+        field.fill("https://example.atlassian.net/wiki/spaces/ENG/pages/12345/Design")
+        page.get_by_role("button", name="Open review", exact=True).click()
+        expect(page.locator("#import-preview")).to_contain_text("Imported design")
+        page.get_by_role("button", name="Cancel", exact=True).click()
+        expect(page.locator("#import-preview")).not_to_be_visible()
+        self.assertTrue(page.request.get(self.url + "api/state").json()["needs_import"])
+        self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), 390)
 
     def stop_server(self):
         if self.process.poll() is None:
