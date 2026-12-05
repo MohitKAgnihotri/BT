@@ -192,6 +192,8 @@ class WorkspaceBrowserTests(unittest.TestCase):
 
     def test_comment_composer_floats_at_selection_without_scrolling_to_page_bottom(self):
         page = self.page
+        # Leave room below the quote; short-window clamping has separate coverage.
+        page.set_viewport_size({"width": 1280, "height": 1000})
         self.assertFalse(page.locator("#composer").is_visible())
         self.select_quote()
         selection = page.evaluate("""() => {
