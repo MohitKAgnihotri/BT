@@ -53,7 +53,9 @@ export function agentControls(state, input, draft, changed = () => {}) {
     check.value = agent.id;
     check.dataset.draftField = `${input.name || input.id}-${agent.id}`;
     check.onchange = () => {
-      draft.recipients = agents.filter(p => checks.get(p.id).checked).map(p => p.id);
+      draft.recipients = !draft.recipientsExplicit && check.checked ? [agent.id] :
+        agents.filter(p => checks.get(p.id).checked).map(p => p.id);
+      draft.recipientsExplicit = true;
       save();
     };
     checks.set(agent.id, check);
@@ -83,8 +85,10 @@ export function agentControls(state, input, draft, changed = () => {}) {
     for (const [id, check] of checks) check.checked = draft.recipients.includes(id);
     kind.value = draft.kind;
     summary.textContent = `Notify agents (${draft.recipients.length})`;
-    hint.textContent = draft.recipients.length ?
-      "Only selected agents will reply." : "No agents selected; no automatic replies.";
+    hint.textContent = !draft.recipientsExplicit && draft.recipients.length ?
+      `Replying to ${agents.find(p => p.id === draft.recipients[0]).name} by default. Select another agent to redirect.` :
+      draft.recipients.length ? "Only selected agents will reply." :
+      "No agents selected; no automatic replies.";
     changed();
   }
   function choose(agent) {
@@ -122,8 +126,13 @@ export function agentControls(state, input, draft, changed = () => {}) {
   }
   input.addEventListener("input", () => {
     const mentions = mentioned();
-    for (const id of mentions)
-      if (!previousMentions.has(id) && !draft.recipients.includes(id)) draft.recipients.push(id);
+    const added = [...mentions].filter(id => !previousMentions.has(id));
+    if (added.length) {
+      if (!draft.recipientsExplicit) draft.recipients = [];
+      draft.recipientsExplicit = true;
+      for (const id of added)
+        if (!draft.recipients.includes(id)) draft.recipients.push(id);
+    }
     previousMentions = mentions;
     save();
     showMentions();
@@ -199,16 +208,18 @@ export function renderDiscussion(state, filters) {
     card.dataset.thread = thread.id;
     const section = state.document.sections.find(s => s.id === thread.anchor?.section_id);
     const label = thread.anchor?.quote || section?.heading || thread.section || "General";
+    const messages = state.messages.filter(m => m.thread_id === thread.id);
+    const resolved = thread.status === "resolved";
+    const changeStatus = () => post(`/api/threads/${thread.id}/status`,
+      {status: resolved ? "open" : "resolved"});
     card.append(button(label, () => {
       if (thread.outdated) showError(`Outdated anchor from spec v${thread.anchor?.version || "unknown"}: ${label}`);
       else if (thread.anchor) focusAnchor(thread.anchor);
     }));
     card.firstChild.classList.add("anchor-button");
     card.append(node("div", `${thread.status}${thread.outdated ? " · outdated" : ""}`, "status"));
-    card.append(button(thread.status === "resolved" ? "Reopen" : "Resolve", () =>
-      post(`/api/threads/${thread.id}/status`,
-        {status: thread.status === "resolved" ? "open" : "resolved"})));
-    for (const m of state.messages.filter(m => m.thread_id === thread.id)) {
+    card.append(button(resolved ? "Reopen" : "Resolve", changeStatus));
+    for (const m of messages) {
       const message = node("div", undefined, "message");
       message.dataset.message = m.id;
       const author = state.participants.find(p => p.id === m.author)?.name || m.author;
@@ -244,12 +255,19 @@ export function renderDiscussion(state, filters) {
     input.dataset.draftField = thread.id;
     input.maxLength = 4000;
     const draft = drafts.get(thread.id) || {body: "", recipients: [], kind: "comment"};
+    if (!draft.recipientsExplicit) {
+      const lastAgent = messages.filter(m =>
+        state.participants.some(p => p.id === m.author && p.kind === "agent")).at(-1);
+      draft.recipients = lastAgent ? [lastAgent.author] : [];
+    }
     input.value = draft.body;
     const controls = agentControls(state, input, draft, () => drafts.set(thread.id, draft));
     input.setAttribute("aria-label", `Reply to ${label}`);
     const submit = node("button", "Reply");
     submit.disabled = posting.has(thread.id);
-    form.append(input, controls, submit);
+    const actions = node("div", undefined, "toolbar");
+    actions.append(submit, button(resolved ? "Reopen thread" : "Resolve thread", changeStatus));
+    form.append(input, controls, actions);
     form.onsubmit = async event => {
       event.preventDefault();
       if (posting.has(thread.id)) return;

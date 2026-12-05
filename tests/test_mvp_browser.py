@@ -141,6 +141,7 @@ class WorkspaceBrowserTests(unittest.TestCase):
         self.assertEqual(["risk-reviewer"], state["messages"][0]["mentions"])
 
         reply = thread.locator("textarea")
+        self.assertTrue(thread.locator('input[value="risk-reviewer"]').is_checked())
         reply.fill("@synth")
         thread.get_by_role("option").filter(has_text="@synthesizer").wait_for()
         page.request.post(self.url + "api/participants", data={"display_name": "While selecting"},
@@ -159,6 +160,58 @@ class WorkspaceBrowserTests(unittest.TestCase):
         self.assertEqual(2, sum(m["author"] == "risk-reviewer" for m in state["messages"]))
         self.assertEqual([], self.dialogs)
 
+    def test_untagged_reply_continues_with_the_last_agent(self):
+        page = self.page
+        self.open_comment()
+        page.locator("#comment-body").fill("@risk-reviewer Continue this thread")
+        page.get_by_role("button", name="Post comment", exact=True).click()
+        thread = page.locator(".thread").filter(has_text="Continue this thread").first
+        thread.get_by_role("button", name="Mark answered", exact=True).wait_for()
+        self.assertTrue(thread.locator('input[value="risk-reviewer"]').is_checked())
+        thread.locator("textarea").fill("Please expand on that")
+        thread.get_by_role("button", name="Reply", exact=True).click()
+        thread.locator(".message").filter(
+            has_text="Demo response from risk-reviewer").nth(1).wait_for()
+        state = page.request.get(self.url + "api/state").json()
+        reply = next(m for m in state["messages"] if m["body"] == "Please expand on that")
+        self.assertEqual(["risk-reviewer"], reply["mentions"])
+        self.assertEqual({"human", "risk-reviewer"}, {m["author"] for m in state["messages"]})
+
+        thread.locator(".agent-picker summary").click()
+        thread.locator('input[value="architecture-specialist"]').check()
+        self.assertFalse(thread.locator('input[value="risk-reviewer"]').is_checked())
+        thread.locator("textarea").fill("Now consider the architecture")
+        thread.get_by_role("button", name="Reply", exact=True).click()
+        thread.locator(".message").filter(
+            has_text="Demo response from architecture-specialist").wait_for()
+        self.assertTrue(thread.locator('input[value="architecture-specialist"]').is_checked())
+        self.assertFalse(thread.locator('input[value="risk-reviewer"]').is_checked())
+        state = page.request.get(self.url + "api/state").json()
+        self.assertEqual(4, sum(m["author"] == "risk-reviewer" for m in state["messages"]))
+
+    def test_clearing_the_default_recipient_survives_refresh_and_stays_silent(self):
+        page = self.page
+        self.open_comment()
+        page.locator("#comment-body").fill("@risk-reviewer Silent follow-up")
+        page.get_by_role("button", name="Post comment", exact=True).click()
+        thread = page.locator(".thread").filter(has_text="Silent follow-up").first
+        thread.get_by_role("button", name="Mark answered", exact=True).wait_for()
+        target = thread.locator('input[value="risk-reviewer"]')
+        self.assertTrue(target.is_checked())
+        thread.locator(".agent-picker summary").click()
+        target.uncheck()
+        thread.locator("textarea").fill("No reply please")
+        page.request.post(self.url + "api/participants", data={"display_name": "Refresh peer"},
+                          headers={"x-bt-workspace": "1"})
+        page.locator("#participants").filter(has_text="Refresh peer").wait_for()
+        self.assertFalse(target.is_checked())
+        thread.get_by_role("button", name="Reply", exact=True).click()
+        thread.locator(".message").filter(has_text="No reply please").wait_for()
+        state = page.request.get(self.url + "api/state").json()
+        self.assertEqual(["human", "risk-reviewer", "risk-reviewer", "human"],
+                         [m["author"] for m in state["messages"]])
+        self.assertEqual([], state["messages"][-1]["mentions"])
+
     def test_expanding_mentions_keeps_the_contextual_composer_inside_the_viewport(self):
         page = self.page
         self.open_comment()
@@ -168,6 +221,10 @@ class WorkspaceBrowserTests(unittest.TestCase):
         page.set_viewport_size({"width": 1280, "height": height})
         page.locator("#comment-body").fill("@")
         page.get_by_role("listbox", name="Mention an agent").wait_for()
+        page.wait_for_function("""() => {
+          const box = document.querySelector('#comment-popover').getBoundingClientRect();
+          return box.top >= 0 && box.bottom <= innerHeight;
+        }""")
         box = popup.bounding_box()
         self.assertLessEqual(box["y"] + box["height"], height)
 
@@ -293,9 +350,17 @@ class WorkspaceBrowserTests(unittest.TestCase):
         self.page.get_by_role("button", name="Post comment", exact=True).click()
         thread = self.page.locator(".thread").filter(has_text="Anchored note").first
         thread.wait_for()
-        thread.get_by_role("button", name="Resolve", exact=True).click()
+        self.assertEqual(1, thread.get_by_role("button", name="Resolve thread", exact=True).count())
+        thread.get_by_role("button", name="Resolve thread", exact=True).click()
+        thread.wait_for(state="hidden")
         self.page.get_by_role("button", name="Resolved", exact=False).click()
-        self.page.locator(".thread").filter(has_text="Anchored note").first.wait_for()
+        thread.get_by_role("button", name="Reopen thread", exact=True).click()
+        thread.wait_for(state="hidden")
+        self.page.get_by_role("button", name="Open (", exact=False).click()
+        thread.wait_for()
+        state = self.page.request.get(self.url + "api/state").json()
+        self.assertEqual("open", state["threads"][0]["status"])
+        self.assertEqual(["Anchored note"], [m["body"] for m in state["messages"]])
         self.page.get_by_role("button", name="Edit spec", exact=True).click()
         editor = self.page.locator("#spec-editor")
         editor.fill(editor.input_value().replace("Build it.", "Changed by human."))

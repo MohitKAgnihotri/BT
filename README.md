@@ -180,15 +180,19 @@ Read the rendered spec by default; **Edit spec** opens Markdown with an inline v
 Select text and choose the floating **Comment on selection** button to open a composer
 beside that quote, without scrolling to the bottom. Choose **Comment** or **Question**,
 then select **Notify agents** or use `@` autocomplete. The same controls are available
-in thread replies. Only explicitly selected agents respond; with none selected, the
-comment is saved without an automatic reply. Unchecking a recipient overrides
-an `@mention` left in the text. Previous thread participants are not
-notified implicitly. Initial reviews, **Start debate round**, spec reassessment and
+in thread replies. Replies visibly preselect the last agent who responded in that
+thread. Tagging or selecting another agent replaces that default; additional explicit
+selections can notify multiple agents. New threads have no default recipient.
+Only selected agents respond; clear the selection to save a comment without an
+automatic reply. Unchecking a recipient overrides an `@mention` left in the text.
+Initial reviews, **Start debate round**, spec reassessment and
 **Synthesize** remain explicit workspace-wide actions.
 The sidebar follows document position; click a
 quote/section header to scroll to and highlight it. Open, Resolved, Outdated and Needs-you
-filters retain all history. Changed/deleted sections mark old anchors outdated. Resolve/reopen
-threads, explicitly answer questions, and accept/reject each section suggestion using its
+filters retain all history. Changed/deleted sections mark old anchors outdated.
+**Resolve thread** sits beside **Reply**, with **Reopen thread** available in the
+Resolved filter; the actions also remain at the top of each thread.
+Explicitly answer questions, and accept/reject each section suggestion using its
 before/after diff. Typing appears in the thread being answered. **Page history** compares any
 two saved versions. **Your name** assigns a browser-local participant ID; names and reactions
 are display aids, not authenticated accounts or approval votes.
