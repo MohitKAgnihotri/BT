@@ -1,6 +1,6 @@
 import {request, showError, connectEvents} from "./api.js";
 import {renderDocument, selectedAnchor} from "./document.js";
-import {renderDiscussion, configureDiscussion, updateTurn, resetTurns, node, button} from "./discussion.js";
+import {renderDiscussion, configureDiscussion, updateTurn, resetTurns, node, button, agentControls} from "./discussion.js";
 import {showHistory, renderDiff} from "./history.js";
 
 let state = null;
@@ -8,6 +8,10 @@ let editingVersion = null;
 let events = null;
 let anchor = null;
 let pendingAnchor = null;
+let pendingRange = null;
+let anchorRange = null;
+let agentSignature = null;
+const commentDraft = {body: "", recipients: [], kind: "comment"};
 let refreshSequence = 0;
 let decisionVersion = null;
 let preparation = null;
@@ -38,6 +42,13 @@ function render() {
     ` · ${state.decision.outcome}${state.decision_current ? "" : " (older version)"}` : "");
   renderDocument(state);
   renderDiscussion(state, filters);
+  const signature = JSON.stringify(state.participants.filter(p => p.kind === "agent")
+    .map(p => [p.id, p.name]));
+  if (signature !== agentSignature) {
+    agentSignature = signature;
+    el("comment-controls").replaceChildren(
+      agentControls(state, el("comment-body"), commentDraft));
+  }
   const allowed = state.publishing_available && state.decision_current &&
     state.decision.outcome === "accept" && state.publish_receipt?.status !== "unknown";
   el("publish-toggle").disabled = !allowed || preparing;
@@ -61,6 +72,7 @@ function setEditing(value) {
   el("document").hidden = value;
   el("edit-toggle").hidden = value;
   if (value) {
+    closeComment();
     editingVersion = state.spec.version;
     el("spec-editor").value = state.spec.markdown;
     el("spec-editor").focus();
@@ -80,41 +92,85 @@ el("save-spec").onclick = safely(async () => {
     await refresh();
   } finally { savingSpec = false; render(); }
 });
-function selectionChanged() {
+function placeFloating(target, range) {
+  if (!range?.startContainer.isConnected || target.hidden) return;
+  const rect = range.getBoundingClientRect();
+  const box = target.getBoundingClientRect();
+  const left = Math.max(12, Math.min(rect.left, innerWidth - box.width - 12));
+  const below = rect.bottom + 8;
+  const top = below + box.height <= innerHeight - 12 ? below : rect.top - box.height - 8;
+  target.style.left = `${left}px`;
+  target.style.top = `${Math.max(12, Math.min(top, innerHeight - box.height - 12))}px`;
+}
+function positionComments() {
+  placeFloating(el("selection-comment"), pendingRange);
+  placeFloating(el("comment-popover"), anchorRange);
+}
+function closeComment() {
+  const wasOpen = !el("comment-popover").hidden;
+  el("comment-popover").hidden = true;
+  el("selection-comment").hidden = true;
+  el("selection-comment").setAttribute("aria-expanded", "false");
+  if (wasOpen && anchorRange?.startContainer.isConnected) {
+    const section = anchorRange.startContainer.parentElement?.closest(".spec-section");
+    if (section) {
+      section.tabIndex = -1;
+      section.focus({preventScroll: true});
+    }
+  }
+}
+function selectionChanged(event) {
   if (!state || !el("edit-pane").hidden) return;
+  if (el("comment-popover").contains(event.target) || event.target === el("selection-comment")) return;
   try {
     const selected = selectedAnchor(state);
     if (selected) {
       pendingAnchor = selected;
+      pendingRange = getSelection().getRangeAt(0).cloneRange();
       el("selection-comment").hidden = false;
-    }
+      placeFloating(el("selection-comment"), pendingRange);
+    } else el("selection-comment").hidden = true;
   } catch (error) { showError(error.message); }
 }
 document.addEventListener("mouseup", selectionChanged);
 document.addEventListener("keyup", selectionChanged);
+window.addEventListener("scroll", positionComments, {passive: true, capture: true});
+window.addEventListener("resize", positionComments);
+new ResizeObserver(positionComments).observe(el("comment-popover"));
+el("selection-comment").onmousedown = event => event.preventDefault();
 el("selection-comment").onclick = () => {
   if (!pendingAnchor) return;
   anchor = pendingAnchor;
+  anchorRange = pendingRange;
   el("selected-quote").textContent = anchor.quote;
-  el("selected-quote").hidden = false;
-  el("clear-anchor").hidden = false;
+  el("comment-popover").hidden = false;
+  el("selection-comment").setAttribute("aria-expanded", "true");
   el("selection-comment").hidden = true;
-  el("comment-body").focus();
+  placeFloating(el("comment-popover"), anchorRange);
+  el("comment-body").focus({preventScroll: true});
 };
-el("clear-anchor").onclick = () => {
-  anchor = null;
-  pendingAnchor = null;
-  el("selected-quote").hidden = true;
-  el("clear-anchor").hidden = true;
-  el("selection-comment").hidden = true;
-};
+el("close-comment").onclick = closeComment;
+el("comment-popover").addEventListener("keydown", event => {
+  if (event.key === "Escape" && !event.defaultPrevented) closeComment();
+});
+el("comment-popover").addEventListener("toggle", positionComments, true);
 el("composer").onsubmit = safely(async () => {
-  await request("/api/messages", {method: "POST", body: JSON.stringify({
+  const submitted = {
     body: el("comment-body").value, anchor,
-    participant_id: sessionStorage.getItem("bt-participant") || "human"
-  })});
-  el("comment-body").value = "";
-  el("clear-anchor").click();
+    recipients: [...commentDraft.recipients], kind: commentDraft.kind
+  };
+  await request("/api/messages", {method: "POST", body: JSON.stringify({...submitted,
+    participant_id: sessionStorage.getItem("bt-participant") || "human"})});
+  if (JSON.stringify(submitted) === JSON.stringify({body: el("comment-body").value,
+    anchor, recipients: commentDraft.recipients, kind: commentDraft.kind})) {
+    el("comment-body").value = "";
+    commentDraft.recipients = [];
+    commentDraft.kind = "comment";
+    el("comment-body").dispatchEvent(new Event("input"));
+    anchor = null;
+    pendingAnchor = null;
+    closeComment();
+  }
   filters.active = "Open";
   await refresh();
 });

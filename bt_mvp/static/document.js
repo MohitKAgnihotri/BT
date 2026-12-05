@@ -19,8 +19,9 @@ export function selectedAnchor(state) {
   if (!selection || selection.isCollapsed || !selection.rangeCount) return null;
   const range = selection.getRangeAt(0);
   const parent = node => (node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement);
-  const section = parent(range.startContainer).closest(".spec-section");
-  if (!section || section !== parent(range.endContainer).closest(".spec-section"))
+  const section = parent(range.startContainer)?.closest(".spec-section");
+  if (!section) return null;
+  if (section !== parent(range.endContainer)?.closest(".spec-section"))
     throw new Error("Select text within one section.");
   const prefix = range.cloneRange();
   prefix.selectNodeContents(section);

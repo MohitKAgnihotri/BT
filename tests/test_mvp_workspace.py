@@ -45,14 +45,26 @@ class WorkspaceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(human.thread_id, critic_messages[0].thread_id)
         await workspace.close()
 
-    async def test_unaddressed_human_message_reaches_reviewers_not_synthesizer(self):
+    async def test_unaddressed_human_message_does_not_start_agents(self):
         workspace = make_workspace()
         workspace.post_human_message("What are we missing?")
         await workspace.wait_idle()
 
         agent_authors = {m.author for m in workspace.messages if m.author != "human"}
-        self.assertIn("architecture-specialist", agent_authors)
-        self.assertNotIn("synthesizer", agent_authors)
+        self.assertEqual(set(), agent_authors)
+        self.assertFalse(any(e["type"] == "agent_turn_started" for e in workspace.events))
+        await workspace.close()
+
+    async def test_unaddressed_reply_does_not_notify_previous_thread_agents(self):
+        workspace = make_workspace()
+        first = workspace._add_message("risk-reviewer", "comment", "Previous review")
+        workspace._add_message("architecture-specialist", "comment", "Earlier reply",
+                               thread_id=first.thread_id)
+        workspace.post_human_message("Note for the record", thread_id=first.thread_id)
+        await workspace.wait_idle()
+
+        self.assertEqual(["risk-reviewer", "architecture-specialist", "human"],
+                         [m.author for m in workspace.messages])
         await workspace.close()
 
     async def test_spec_edit_versions_and_triggers_reassessment(self):

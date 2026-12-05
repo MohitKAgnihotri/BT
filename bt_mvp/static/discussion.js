@@ -24,6 +24,141 @@ export function button(text, action) {
   };
   return el;
 }
+export function agentControls(state, input, draft, changed = () => {}) {
+  const agents = state.participants.filter(p => p.kind === "agent");
+  draft.recipients ||= [];
+  draft.kind ||= "comment";
+  const root = node("div", undefined, "recipient-controls");
+  const kindLabel = node("label", "Message type ");
+  const kind = node("select", undefined, "message-kind");
+  kind.dataset.draftField = `${input.name || input.id}-kind`;
+  for (const [value, label] of [["comment", "Comment"], ["question", "Question"]]) {
+    const option = node("option", label);
+    option.value = value;
+    kind.append(option);
+  }
+  kind.onchange = () => { draft.kind = kind.value; changed(); };
+  kindLabel.append(kind);
+  const picker = node("details", undefined, "agent-picker");
+  picker.open = Boolean(draft.pickerOpen);
+  const summary = node("summary");
+  summary.dataset.draftField = `${input.name || input.id}-agents`;
+  const choices = node("fieldset");
+  choices.append(node("legend", "Notify agents"));
+  const checks = new Map();
+  for (const agent of agents) {
+    const label = node("label");
+    const check = node("input");
+    check.type = "checkbox";
+    check.value = agent.id;
+    check.dataset.draftField = `${input.name || input.id}-${agent.id}`;
+    check.onchange = () => {
+      draft.recipients = !draft.recipientsExplicit && check.checked ? [agent.id] :
+        agents.filter(p => checks.get(p.id).checked).map(p => p.id);
+      draft.recipientsExplicit = true;
+      save();
+    };
+    checks.set(agent.id, check);
+    label.append(check, node("span", `${agent.name} (@${agent.id})`));
+    choices.append(label);
+  }
+  picker.append(summary, choices);
+  picker.ontoggle = () => { draft.pickerOpen = picker.open; changed(); };
+  const hint = node("p", undefined, "status");
+  const menu = node("div", undefined, "mention-menu");
+  menu.id = `${input.name || input.id}-mentions`;
+  menu.setAttribute("role", "listbox");
+  menu.setAttribute("aria-label", "Mention an agent");
+  input.setAttribute("aria-controls", menu.id);
+  input.setAttribute("aria-autocomplete", "list");
+  input.setAttribute("aria-expanded", "false");
+  menu.hidden = true;
+  root.append(menu, kindLabel, picker, hint);
+  const mentioned = () => new Set(
+    [...input.value.matchAll(/@([a-z][a-z0-9-]*)/g)].map(m => m[1])
+      .filter(id => agents.some(p => p.id === id)));
+  let previousMentions = mentioned();
+  let matches = [];
+  let active = -1;
+  function save() {
+    draft.body = input.value;
+    for (const [id, check] of checks) check.checked = draft.recipients.includes(id);
+    kind.value = draft.kind;
+    summary.textContent = `Notify agents (${draft.recipients.length})`;
+    hint.textContent = !draft.recipientsExplicit && draft.recipients.length ?
+      `Replying to ${agents.find(p => p.id === draft.recipients[0]).name} by default. Select another agent to redirect.` :
+      draft.recipients.length ? "Only selected agents will reply." :
+      "No agents selected; no automatic replies.";
+    changed();
+  }
+  function choose(agent) {
+    const end = input.selectionStart;
+    const prefix = input.value.slice(0, end);
+    const match = prefix.match(/@([a-zA-Z0-9-]*)$/);
+    if (!match) return;
+    const start = end - match[0].length;
+    const text = `@${agent.id} `;
+    input.value = input.value.slice(0, start) + text + input.value.slice(end);
+    input.focus({preventScroll: true});
+    input.setSelectionRange(start + text.length, start + text.length);
+    input.dispatchEvent(new Event("input"));
+  }
+  function showMentions() {
+    const match = input.value.slice(0, input.selectionStart).match(/(?:^|\s)@([a-zA-Z0-9-]*)$/);
+    const query = match?.[1].toLowerCase();
+    matches = match ? agents.filter(p => p.id.includes(query) ||
+      p.name.toLowerCase().includes(query)) : [];
+    active = -1;
+    menu.replaceChildren();
+    menu.hidden = !matches.length;
+    input.setAttribute("aria-expanded", String(!menu.hidden));
+    input.removeAttribute("aria-activedescendant");
+    for (const agent of matches) {
+      const option = node("button", `${agent.name} (@${agent.id})`);
+      option.id = `${menu.id}-${agent.id}`;
+      option.type = "button";
+      option.setAttribute("role", "option");
+      option.setAttribute("aria-selected", "false");
+      option.onmousedown = event => event.preventDefault();
+      option.onclick = () => choose(agent);
+      menu.append(option);
+    }
+  }
+  input.addEventListener("input", () => {
+    const mentions = mentioned();
+    const added = [...mentions].filter(id => !previousMentions.has(id));
+    if (added.length) {
+      if (!draft.recipientsExplicit) draft.recipients = [];
+      draft.recipientsExplicit = true;
+      for (const id of added)
+        if (!draft.recipients.includes(id)) draft.recipients.push(id);
+    }
+    previousMentions = mentions;
+    save();
+    showMentions();
+  });
+  input.addEventListener("keydown", event => {
+    if (menu.hidden || event.isComposing) return;
+    if (["ArrowDown", "ArrowUp"].includes(event.key)) {
+      event.preventDefault();
+      active = (active + (event.key === "ArrowDown" ? 1 : matches.length - 1) + matches.length) % matches.length;
+      [...menu.children].forEach((option, i) => option.setAttribute("aria-selected", String(i === active)));
+      input.setAttribute("aria-activedescendant", menu.children[active].id);
+    } else if (event.key === "Enter" && !event.shiftKey) {
+      event.preventDefault();
+      choose(matches[Math.max(0, active)]);
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      menu.hidden = true;
+      input.setAttribute("aria-expanded", "false");
+      input.removeAttribute("aria-activedescendant");
+    }
+  });
+  input.addEventListener("click", showMentions);
+  save();
+  return root;
+}
 async function post(path, body) {
   return request(path, {method: "POST", body: JSON.stringify({...body, participant_id: actor()})});
 }
@@ -64,8 +199,8 @@ export function renderDiscussion(state, filters) {
   }
   const container = document.getElementById("threads");
   const active = document.activeElement;
-  const focused = container.contains(active) && active.tagName === "TEXTAREA" ?
-    {name: active.name, start: active.selectionStart, end: active.selectionEnd,
+  const focused = container.contains(active) && active.dataset.draftField ?
+    {name: active.dataset.draftField, start: active.selectionStart, end: active.selectionEnd,
       direction: active.selectionDirection, scroll: active.scrollTop} : null;
   container.replaceChildren();
   for (const thread of state.threads.filter(predicates[filters.active])) {
@@ -73,21 +208,26 @@ export function renderDiscussion(state, filters) {
     card.dataset.thread = thread.id;
     const section = state.document.sections.find(s => s.id === thread.anchor?.section_id);
     const label = thread.anchor?.quote || section?.heading || thread.section || "General";
+    const messages = state.messages.filter(m => m.thread_id === thread.id);
+    const resolved = thread.status === "resolved";
+    const changeStatus = () => post(`/api/threads/${thread.id}/status`,
+      {status: resolved ? "open" : "resolved"});
     card.append(button(label, () => {
       if (thread.outdated) showError(`Outdated anchor from spec v${thread.anchor?.version || "unknown"}: ${label}`);
       else if (thread.anchor) focusAnchor(thread.anchor);
     }));
     card.firstChild.classList.add("anchor-button");
     card.append(node("div", `${thread.status}${thread.outdated ? " · outdated" : ""}`, "status"));
-    card.append(button(thread.status === "resolved" ? "Reopen" : "Resolve", () =>
-      post(`/api/threads/${thread.id}/status`,
-        {status: thread.status === "resolved" ? "open" : "resolved"})));
-    for (const m of state.messages.filter(m => m.thread_id === thread.id)) {
+    card.append(button(resolved ? "Reopen" : "Resolve", changeStatus));
+    for (const m of messages) {
       const message = node("div", undefined, "message");
       message.dataset.message = m.id;
       const author = state.participants.find(p => p.id === m.author)?.name || m.author;
       message.append(node("div", `${author} · ${m.kind} · v${m.spec_version}`, "meta"),
         node("p", m.body));
+      if (state.participants.find(p => p.id === m.author)?.kind === "human" && m.mentions.length)
+        message.append(node("div", "To: " + m.mentions.map(id =>
+          state.participants.find(p => p.id === id)?.name || id).join(", "), "meta"));
       const reactions = node("div", undefined, "toolbar");
       for (const [reaction, label] of [["agree", "👍 Agree"], ["disagree", "👎 Disagree"]]) {
         const count = Object.values(m.reactions || {}).filter(r => r === reaction).length;
@@ -112,22 +252,35 @@ export function renderDiscussion(state, filters) {
     const form = node("form");
     const input = node("textarea");
     input.name = thread.id;
+    input.dataset.draftField = thread.id;
     input.maxLength = 4000;
-    input.value = drafts.get(thread.id) || "";
-    input.oninput = () => drafts.set(thread.id, input.value);
+    const draft = drafts.get(thread.id) || {body: "", recipients: [], kind: "comment"};
+    if (!draft.recipientsExplicit) {
+      const lastAgent = messages.filter(m =>
+        state.participants.some(p => p.id === m.author && p.kind === "agent")).at(-1);
+      draft.recipients = lastAgent ? [lastAgent.author] : [];
+    }
+    input.value = draft.body;
+    const controls = agentControls(state, input, draft, () => drafts.set(thread.id, draft));
     input.setAttribute("aria-label", `Reply to ${label}`);
     const submit = node("button", "Reply");
     submit.disabled = posting.has(thread.id);
-    form.append(input, submit);
+    const actions = node("div", undefined, "toolbar");
+    actions.append(submit, button(resolved ? "Reopen thread" : "Resolve thread", changeStatus));
+    form.append(input, controls, actions);
     form.onsubmit = async event => {
       event.preventDefault();
       if (posting.has(thread.id)) return;
       posting.add(thread.id);
       submit.disabled = true;
-      const submitted = input.value;
+      const submitted = {body: input.value, recipients: [...draft.recipients], kind: draft.kind};
       try {
-        await post("/api/messages", {body: submitted, thread_id: thread.id});
-        if (drafts.get(thread.id) === submitted) {
+        await post("/api/messages", {...submitted, thread_id: thread.id});
+        if (JSON.stringify(submitted) === JSON.stringify(
+          {body: draft.body, recipients: draft.recipients, kind: draft.kind})) {
+          draft.body = "";
+          draft.recipients = [];
+          draft.kind = "comment";
           drafts.delete(thread.id);
           const current = container.querySelector(`textarea[name="${thread.id}"]`);
           if (current) current.value = "";
@@ -142,10 +295,13 @@ export function renderDiscussion(state, filters) {
     container.append(card);
   }
   if (focused) {
-    const input = container.querySelector(`textarea[name="${focused.name}"]`);
+    const input = container.querySelector(`[data-draft-field="${focused.name}"]`);
     if (input) {
       input.focus({preventScroll: true});
-      input.setSelectionRange(focused.start, focused.end, focused.direction);
+      if (input.tagName === "TEXTAREA") {
+        input.setSelectionRange(focused.start, focused.end, focused.direction);
+        input.dispatchEvent(new Event("click"));
+      }
       input.scrollTop = focused.scroll;
     }
   }
