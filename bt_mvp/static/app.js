@@ -13,6 +13,9 @@ let anchorRange = null;
 let agentSignature = null;
 const commentDraft = {body: "", recipients: [], kind: "comment"};
 let refreshSequence = 0;
+let refreshTimer = null;
+let refreshPromise = null;
+let refreshPending = false;
 let decisionVersion = null;
 let preparation = null;
 let preparing = false;
@@ -26,12 +29,41 @@ const safely = fn => async event => {
   try { showError(""); await fn(event); } catch (error) { showError(error.message); }
   finally { if (submitter) submitter.disabled = false; }
 };
-async function refresh() {
-  const sequence = ++refreshSequence;
-  const snapshot = await request("/api/state");
-  if (sequence !== refreshSequence) return;
-  state = snapshot;
-  render();
+function refresh() {
+  clearTimeout(refreshTimer);
+  refreshTimer = null;
+  refreshPending = true;
+  if (!refreshPromise) {
+    refreshPromise = (async () => {
+      try {
+        let failure = null;
+        do {
+          refreshPending = false;
+          try {
+            const sequence = ++refreshSequence;
+            const snapshot = await request("/api/state");
+            if (sequence === refreshSequence) {
+              state = snapshot;
+              render();
+            }
+          } catch (error) {
+            failure ||= error;
+            showError(error.message);
+          }
+        } while (refreshPending);
+        if (failure) throw failure;
+      } finally { refreshPromise = null; }
+    })();
+  }
+  return refreshPromise;
+}
+function scheduleRefresh() {
+  refreshPending = true;
+  if (refreshPromise || refreshTimer !== null) return;
+  refreshTimer = setTimeout(() => {
+    refreshTimer = null;
+    refresh().catch(error => showError(error.message));
+  }, 50);
 }
 function render() {
   el("save-spec").disabled = savingSpec;
@@ -276,7 +308,7 @@ function boot() {
     event => {
       updateTurn(event);
       if (event.type !== "agent_delta")
-        refresh().catch(error => showError(error.message));
+        scheduleRefresh();
     });
 }
 boot();
