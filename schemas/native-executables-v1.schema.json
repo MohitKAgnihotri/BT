@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://bt.example/schemas/native-executables-v1.schema.json",
+  "title": "BT approved native executables v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "executables"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "executables": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "copilot": {
+          "$ref": "#/$defs/Executable"
+        },
+        "twg": {
+          "$ref": "#/$defs/Executable"
+        }
+      }
+    }
+  },
+  "$defs": {
+    "Executable": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "path",
+        "sha256",
+        "version",
+        "source",
+        "license_review",
+        "approved"
+      ],
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^/"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "source": {
+          "type": "string",
+          "minLength": 1
+        },
+        "license_review": {
+          "const": "approved"
+        },
+        "approved": {
+          "const": true
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,1149 @@
+{
+  "schema_version": 1,
+  "profiles": {
+    "py313-linux-x86_64": [
+      {
+        "name": "agent-client-protocol",
+        "version": "1.1.0",
+        "modes": [
+          "runtime",
+          "dev"
+        ],
+        "wheel_filename": "agent_client_protocol-1.1.0-py3-none-any.whl",
+        "wheel_sha256": "41c0860f28eee5dcc32c1e22d451008eb8280872dad5f938360a252021e52fd1",
+        "source": "https://files.pythonhosted.org/packages/a9/d1/2566083a7bd351a19a68c767974167271c4cdb754443c3137fe14653deb2/agent_client_protocol-1.1.0-py3-none-any.whl",
+        "license_expression": null,
+        "notices": [
+          {
+            "filename": "agent_client_protocol-1.1.0.dist-info/licenses/LICENSE",
+            "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+          }
+        ],
+        "license_evidence_status": "recorded"
+      },
+      {
+        "name": "aiohappyeyeballs",
+        "version": "2.7.1",
+        "modes": [
+          "runtime",
+          "dev"
+        ],
+        "wheel_filename": "aiohappyeyeballs-2.7.1-py3-none-any.whl",
+        "wheel_sha256": "9243213661e29250eb41368e5daa826fc017156c3b8a11440826b2e3ed376472",
+        "source": "https://files.pythonhosted.org/packages/71/43/1947f06babed6b3f1d7f38b0c767f52df66bfb2bc10b468c4a7de9eceff2/aiohappyeyeballs-2.7.1-py3-none-any.whl",
+        "license_expression": null,
+        "notices": [
+          {
+            "filename": "aiohappyeyeballs-2.7.1.dist-info/licenses/LICENSE",
+            "sha256": "3b2f81fe21d181c499c59a256c8e1968455d6689d269aa85373bfb6af41da3bf"
+          }
+        ],
+        "license_evidence_status": "recorded"
+      },
+      {
+        "name": "aiohttp",
+        "version": "3.14.5",
+        "modes": [
+          "runtime",
+          "dev"
+        ],
+        "wheel_filename": "aiohttp-3.14.5-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+        "wheel_sha256": "1ffa3a523a36d8628f98c06492ae16a31a23d14c0b4ec721757b477319f656d6",
+        "source": "https://files.pythonhosted.org/packages/32/51/395d225ef36f5a50d8e548dcd3141bfdbcd31fb6eed859022c573d2c4d66/aiohttp-3.14.5-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+        "license_expression": "Apache-2.0 AND MIT",
+        "notices": [
+          {
+            "filename": "aiohttp-3.14.5.dist-info/licenses/LICENSE.txt",
+            "sha256": "2e4be5fc6c4c72a466fcb665d726e049a6891981fe536c4f04b6366749461d23"
+          },
+          {
+            "filename": "aiohttp-3.14.5.dist-info/licenses/vendor/llhttp/LICENSE",
+            "sha256": "628168d68bb5a8a17e0bbefb3bd74e326e1edc20583d76f52f457c82c921867d"
+          }
+        ],
+        "license_evidence_status": "recorded"
+      },
+      {
+        "name": "aiosignal",
+        "version": "1.4.0",
+        "modes": [
+          "runtime",
+          "dev"
+        ],
+        "wheel_filename": "aiosignal-1.4.0-py3-none-any.whl",
+        "wheel_sha256": "053243f8b92b990551949e63930a839ff0cf0b0ebbe0597b0f3fb19e1a0fe82e",
+        "source": "https://files.pythonhosted.org/packages/fb/76/641ae371508676492379f16e2fa48f4e2c11741bd63c48be4b12a6b09cba/aiosignal-1.4.0-py3-none-any.whl",
+        "license_expression": null,
+        "notices": [
+          {
+            "filename": "aiosignal-1.4.0.dist-info/licenses/LICENSE",
+            "sha256": "6fd5243e92dd7f98ec69c7ac377728e74905709ff527a5bf98d6d0263c04f5b6"
+          }
+        ],
+        "license_evidence_status": "recorded"
+      },
+      {
+        "name": "annotated-types",
+        "version": "0.8.0",
+        "modes": [
+          "runtime",
+          "dev"
+        ],
+        "wheel_filename": "annotated_types-0.8.0-py3-none-any.whl",
+        "wheel_sha256": "f072f4d804ea359e4eaf198b1af7a8b0943881a87f31bb764f8bf219bb9419e0",
+        "source": "https://files.pythonhosted.org/packages/99/91/8acff4f5e50511b911bbccb72b8628a49c68ce14148cd9f6431094859a90/annotated_types-0.8.0-py3-none-any.whl",
+        "license_expression": "MIT",
+        "notices": [
+          {
+            "filename": "annotated_types-0.8.0.dist-info/licenses/LICENSE",
+            "sha256": "fe1049884b1a0d9342901e88e07f32925d24b3121d9972b6a6805fb9824b095d"
+          }
+        ],
+        "license_evidence_status": "recorded"
+      },
+      {
+        "name": "attrs",
+        "version": "26.1.0",
+        "modes": [
+          "runtime",
+          "dev"
+        ],
+        "wheel_filename": "attrs-26.1.0-py3-none-any.whl",
+        "wheel_sha256": "c647aa4a12dfbad9333ca4e71fe62ddc36f4e63b2d260a37a8b83d2f043ac309",
+        "source": "https://files.pythonhosted.org/packages/64/b4/17d4b0b2a2dc85a6df63d1157e028ed19f90d4cd97c36717afef2bc2f395/attrs-26.1.0-py3-none-any.whl",
+        "license_expression": "MIT",
+        "notices": [
+          {
+            "filename": "attrs-26.1.0.dist-info/licenses/LICENSE",
+            "sha256": "882115c95dfc2af1eeb6714f8ec6d5cbcabf667caff8729f42420da63f714e9f"
+          }
+        ],
+        "license_evidence_status": "recorded"
+      },
+      {
+        "name": "beautifulsoup4",
+        "version": "4.15.0",
+        "modes": [
+          "runtime",
+          "dev"
+        ],
+        "wheel_filename": "beautifulsoup4-4.15.0-py3-none-any.whl",
+        "wheel_sha256": "d6f88de62e1d4e38ecb1077eb9724cd0eff29d2a08ca16a401e9b9e93f117cf9",
+        "source": "https://files.pythonhosted.org/packages/88/c6/92fcd42f1ba33e1184263f25bfabf3d27c383410470f169e4b8163bf9c17/beautifulsoup4-4.15.0-py3-none-any.whl",
+        "license_expression": null,
+        "notices": [
+          {
+            "filename": "beautifulsoup4-4.15.0.dist-info/licenses/AUTHORS",
+            "sha256": "b989238918e1fdac1e46717cb405b63e92497a272413af0d989c1df6c8abcb6f"
+          },
+          {
+            "filename": "beautifulsoup4-4.15.0.dist-info/licenses/LICENSE",
+            "sha256": "55b4d8d4b1e5bc86d10efac91b74c87bcb77526b0f5b9edaf8b9cd2adc7397b2"
+          }
+        ],
+        "license_evidence_status": "recorded"
+      },
+      {
+        "name": "bleach",
+        "version": "6.4.0",
+        "modes": [
+          "runtime",
+          "dev"
+        ],
+        "wheel_filename": "bleach-6.4.0-py3-none-any.whl",
+        "wheel_sha256": "4b6b6a54fff2e69a3dde9d21cc6301220bee3c3cb792187d11403fd795031081",
+        "source": "https://files.pythonhosted.org/packages/58/9d/40b6267367182187139a4000b82a3b287d84d745bccd808e75d916920e9d/bleach-6.4.0-py3-none-any.whl",
+        "license_expression": null,
+        "notices": [
+          {
+            "filename": "bleach-6.4.0.dist-info/licenses/LICENSE",
+            "sha256": "bec2238c149a632b8fb26813f687aceabab80327f3270769c2c16157883d3130"
+          },
+          {
+            "filename": "bleach-6.4.0.dist-info/licenses/bleach/_vendor/html5lib-1.1.dist-info/LICENSE",
+            "sha256": "16a39991619e92f18680932da2a9199fdf7d95df3ecaedc52ea06218aabafd6f"
+          },
+          {
+            "filename": "bleach/_vendor/html5lib-1.1.dist-info/LICENSE",
+            "sha256": "16a39991619e92f18680932da2a9199fdf7d95df3ecaedc52ea06218aabafd6f"
+          }
+        ],
+        "license_evidence_status": "recorded"
+      },
+      {
+        "name": "frozenlist",
+        "version": "1.8.0",
+        "modes": [
+          "runtime",
+          "dev"
+        ],
+        "wheel_filename": "frozenlist-1.8.0-cp313-cp313-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl",
+        "wheel_sha256": "fb30f9626572a76dfe4293c7194a09fb1fe93ba94c7d4f720dfae3b646b45027",
+        "source": "https://files.pythonhosted.org/packages/d5/4e/e4691508f9477ce67da2015d8c00acd751e6287739123113a9fca6f1604e/frozenlist-1.8.0-cp313-cp313-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl",
+        "license_expression": null,
+        "notices": [
+          {
+            "filename": "frozenlist-1.8.0.dist-info/licenses/LICENSE",
+            "sha256": "6fd5243e92dd7f98ec69c7ac377728e74905709ff527a5bf98d6d0263c04f5b6"
+          }
+        ],
+        "license_evidence_status": "recorded"
+      },
+      {
+        "name": "greenlet",
+        "version": "3.5.6",
+        "modes": [
+          "dev"
+        ],
+        "wheel_filename": "greenlet-3.5.6-cp313-cp313-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl",
+        "wheel_sha256": "f98e8215e172f567ce80eeaed9107fb4d32b6c44f26983d9b8334658136a205a",
+        "source": "https://files.pythonhosted.org/packages/85/cb/ab0c123c514ed4e94c0dc9ee2e86362633e6b998cfc05de7fc9ac2eb9690/greenlet-3.5.6-cp313-cp313-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl",
+        "license_expression": "MIT AND PSF-2.0",
+        "notices": [
+          {
+            "filename": "greenlet-3.5.6.dist-info/licenses/LICENSE",
+            "sha256": "769831d6e5dfaf2c20802faccff1fafb4c2025dd8f6253dfa47fcad59d4d0979"
+          },
+          {
+            "filename": "greenlet-3.5.6.dist-info/licenses/LICENSE.PSF",
+            "sha256": "e5ff3c23c110e494cd7d736c10fd96d462457bafeca310840db6527298c7d46b"
+          }
+        ],
+        "license_evidence_status": "recorded"
+      },
+      {
+        "name": "idna",
+        "version": "3.21",
+        "modes": [
+          "runtime",
+          "dev"
+        ],
+        "wheel_filename": "idna-3.21-py3-none-any.whl",
+        "wheel_sha256": "387ab0bbea1ee7a196ea5b24eb007bad0242cc3127fe96713939942bc9e720d7",
+        "source": "https://files.pythonhosted.org/packages/1a/b2/3b613e8a32f9de30d202ae40031f4946248eb716797a3ecb4fc9d9610ef5/idna-3.21-py3-none-any.whl",
+        "license_expression": "BSD-3-Clause",
+        "notices": [
+          {
+            "filename": "idna-3.21.dist-info/licenses/LICENSE.md",
+            "sha256": "1a9a4f0e3d479a27240ddd59a9137a66ab4a0f9dfdc8ca6188cc0bfd85187f04"
+          }
+        ],
+        "license_evidence_status": "recorded"
+      },
+      {
+        "name": "jsonschema",
+        "version": "4.26.0",
+        "modes": [
+          "runtime",
+          "dev"
+        ],
+        "wheel_filename": "jsonschema-4.26.0-py3-none-any.whl",
+        "wheel_sha256": "d489f15263b8d200f8387e64b4c3a75f06629559fb73deb8fdfb525f2dab50ce",
+        "source": "https://files.pythonhosted.org/packages/69/90/f63fb5873511e014207a475e2bb4e8b2e570d655b00ac19a9a0ca0a385ee/jsonschema-4.26.0-py3-none-any.whl",
+        "license_expression": "MIT",
+        "notices": [
+          {
+            "filename": "jsonschema-4.26.0.dist-info/licenses/COPYING",
+            "sha256": "4f92a015a13c4d1a040bef018aa13430b4f1bc73b41b16bb846c346766de7439"
+          }
+        ],
+        "license_evidence_status": "recorded"
+      },
+      {
+        "name": "jsonschema-specifications",
+        "version": "2025.9.1",
+        "modes": [
+          "runtime",
+          "dev"
+        ],
+        "wheel_filename": "jsonschema_specifications-2025.9.1-py3-none-any.whl",
+        "wheel_sha256": "98802fee3a11ee76ecaca44429fda8a41bff98b00a0f2838151b113f210cc6fe",
+        "source": "https://files.pythonhosted.org/packages/41/45/1a4ed80516f02155c51f51e8cedb3c1902296743db0bbc66608a0db2814f/jsonschema_specifications-2025.9.1-py3-none-any.whl",
+        "license_expression": "MIT",
+        "notices": [
+          {
+            "filename": "jsonschema_specifications-2025.9.1.dist-info/licenses/COPYING",
+            "sha256": "42dcd63495f87b4eb7c7757afa379bb55a53f94afd7a5f657d9adf57236e515c"
+          }
+        ],
+        "license_evidence_status": "recorded"
+      },
+      {
+        "name": "markdown-it-py",
+        "version": "3.0.0",
+        "modes": [
+          "runtime",
+          "dev"
+        ],
+        "wheel_filename": "markdown_it_py-3.0.0-py3-none-any.whl",
+        "wheel_sha256": "355216845c60bd96232cd8d8c40e8f9765cc86f46880e43a8fd22dc1a1a8cab1",
+        "source": "https://files.pythonhosted.org/packages/42/d7/1ec15b46af6af88f19b8e5ffea08fa375d433c998b8a7639e76935c14f1f/markdown_it_py-3.0.0-py3-none-any.whl",
+        "license_expression": null,
+        "notices": [],
+        "license_evidence_status": "unknown"
+      },
+      {
+        "name": "mdurl",
+        "version": "0.1.2",
+        "modes": [
+          "runtime",
+          "dev"
+        ],
+        "wheel_filename": "mdurl-0.1.2-py3-none-any.whl",
+        "wheel_sha256": "84008a41e51615a49fc9966191ff91509e3c40b939176e643fd50a5c2196b8f8",
+        "source": "https://files.pythonhosted.org/packages/b3/38/89ba8ad64ae25be8de66a6d463314cf1eb366222074cfda9ee839c56a4b4/mdurl-0.1.2-py3-none-any.whl",
+        "license_expression": null,
+        "notices": [],
+        "license_evidence_status": "unknown"
+      },
+      {
+        "name": "multidict",
+        "version": "7.2.1",
+        "modes": [
+          "runtime",
+          "dev"
+        ],
+        "wheel_filename": "multidict-7.2.1-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+        "wheel_sha256": "cd69c99affd1b4debc1f9a53058ea6e3a9b34f2e733840bb45891666cd8ede0a",
+        "source": "https://files.pythonhosted.org/packages/8f/85/15918b8f73aeb770c534f22b7dac256dc70b6fc7aa0571856c82b17bf3c5/multidict-7.2.1-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+        "license_expression": "Apache-2.0",
+        "notices": [
+          {
+            "filename": "multidict-7.2.1.dist-info/licenses/LICENSE",
+            "sha256": "2e4be5fc6c4c72a466fcb665d726e049a6891981fe536c4f04b6366749461d23"
+          }
+        ],
+        "license_evidence_status": "recorded"
+      },
+      {
+        "name": "playwright",
+        "version": "1.65.3",
+        "modes": [
+          "dev"
+        ],
+        "wheel_filename": "playwright-1.65.3-py3-none-manylinux1_x86_64.whl",
+        "wheel_sha256": "e1615b0858acfc20ca2b81bfdb74a0792a5e614889f296300d222446a55a77bf",
+        "source": "https://files.pythonhosted.org/packages/83/c3/a8f0cdfb74f3f003cef75d542043a051927ba13d9d32d1d4852601bff53e/playwright-1.65.3-py3-none-manylinux1_x86_64.whl",
+        "license_expression": "Apache-2.0",
+        "notices": [
+          {
+            "filename": "playwright-1.65.3.dist-info/licenses/LICENSE",
+            "sha256": "7fab1461b41970ff376f1c9303a637076bfaaeb71cd12dd3a1c44aaf59a1a2b9"
+          },
+          {
+            "filename": "playwright/driver/LICENSE",
+            "sha256": "8e603aa87c70d36e497004f0dec63111511cb61b7d65ace12e10ea791599286c"
+          },
+          {
+            "filename": "playwright/driver/package/LICENSE",
+            "sha256": "45873d00a0dd243596deb4aa23b2493b3d1f0671921bf2538ea431d7380220eb"
+          }
+        ],
+        "license_evidence_status": "recorded"
+      },
+      {
+        "name": "propcache",
+        "version": "0.5.4",
+        "modes": [
+          "runtime",
+          "dev"
+        ],
+        "wheel_filename": "propcache-0.5.4-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+        "wheel_sha256": "f85915e00dcb1cd9f2f890ead064ed40a27df06f0db65be427b29482ae357572",
+        "source": "https://files.pythonhosted.org/packages/ed/74/08e6c1faf26ee2732023a3828787ba535557122774f4a386b1f715cbd8e0/propcache-0.5.4-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+        "license_expression": null,
+        "notices": [
+          {
+            "filename": "propcache-0.5.4.dist-info/licenses/LICENSE",
+            "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+          },
+          {
+            "filename": "propcache-0.5.4.dist-info/licenses/NOTICE",
+            "sha256": "56d6ac6c8105c0a51304c21db060e361af9a8ea0af9a75c239c28b5d13693838"
+          }
+        ],
+        "license_evidence_status": "recorded"
+      },
+      {
+        "name": "pydantic",
+        "version": "2.14.4",
+        "modes": [
+          "runtime",
+          "dev"
+        ],
+        "wheel_filename": "pydantic-2.14.4-py3-none-any.whl",
+        "wheel_sha256": "653a2ad9f6d8858529c77c72717d0ea991d6c6837fe683246b2f4b2bbfc3fadc",
+        "source": "https://files.pythonhosted.org/packages/8a/8c/824a686c4ba815ddb0722f9e66272088bccd4e1ae1d2f7015375e4a4fc7f/pydantic-2.14.4-py3-none-any.whl",
+        "license_expression": "MIT",
+        "notices": [
+          {
+            "filename": "pydantic-2.14.4.dist-info/licenses/LICENSE",
+            "sha256": "a9e186f3ca16b5eef84318e7a701721351a00cb7b8ae3a4394b67b49e3529ef3"
+          }
+        ],
+        "license_evidence_status": "recorded"
+      },
+      {
+        "name": "pydantic-core",
+        "version": "2.50.5",
+        "modes": [
+          "runtime",
+          "dev"
+        ],
+        "wheel_filename": "pydantic_core-2.50.5-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+        "wheel_sha256": "cbfde3ad127786f1dea1a6cd89a5eb824a16203f24743ad2b4e07506f43bc844",
+        "source": "https://files.pythonhosted.org/packages/13/c2/62015187d0e986dafc530ea4df390fce3d3379c744959148806668d40ab9/pydantic_core-2.50.5-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+        "license_expression": "MIT",
+        "notices": [
+          {
+            "filename": "pydantic_core-2.50.5.dist-info/licenses/LICENSE",
+            "sha256": "2afdd30d54b4d62b6f488a6bcc1546e84ec5061f13f4209c03d012348783795a"
+          }
+        ],
+        "license_evidence_status": "recorded"
+      },
+      {
+        "name": "referencing",
+        "version": "0.37.0",
+        "modes": [
+          "runtime",
+          "dev"
+        ],
+        "wheel_filename": "referencing-0.37.0-py3-none-any.whl",
+        "wheel_sha256": "381329a9f99628c9069361716891d34ad94af76e461dcb0335825aecc7692231",
+        "source": "https://files.pythonhosted.org/packages/2c/58/ca301544e1fa93ed4f80d724bf5b194f6e4b945841c5bfd555878eea9fcb/referencing-0.37.0-py3-none-any.whl",
+        "license_expression": "MIT",
+        "notices": [
+          {
+            "filename": "referencing-0.37.0.dist-info/licenses/COPYING",
+            "sha256": "42dcd63495f87b4eb7c7757afa379bb55a53f94afd7a5f657d9adf57236e515c"
+          }
+        ],
+        "license_evidence_status": "recorded"
+      },
+      {
+        "name": "rfc3339-validator",
+        "version": "0.1.4",
+        "modes": [
+          "runtime",
+          "dev"
+        ],
+        "wheel_filename": "rfc3339_validator-0.1.4-py2.py3-none-any.whl",
+        "wheel_sha256": "24f6ec1eda14ef823da9e36ec7113124b39c04d50a4d3d3a3c2859577e7791fa",
+        "source": "https://files.pythonhosted.org/packages/7b/44/4e421b96b67b2daff264473f7465db72fbdf36a07e05494f50300cc7b0c6/rfc3339_validator-0.1.4-py2.py3-none-any.whl",
+        "license_expression": null,
+        "notices": [],
+        "license_evidence_status": "unknown"
+      },
+      {
+        "name": "rpds-py",
+        "version": "2026.9.1",
+        "modes": [
+          "runtime",
+          "dev"
+        ],
+        "wheel_filename": "rpds_py-2026.9.1-cp313-cp313-manylinux_2_17_x86_64.manylinux2014_x86_64.whl",
+        "wheel_sha256": "7868b85224291c6cb6759f9b5adb9745f486d226f62b16a614dd5a2a5ab2b35b",
+        "source": "https://files.pythonhosted.org/packages/a0/36/76fab39973ee11e7f9f357c55138197bb01c86f6502cb76487e3b4f42db0/rpds_py-2026.9.1-cp313-cp313-manylinux_2_17_x86_64.manylinux2014_x86_64.whl",
+        "license_expression": "MIT",
+        "notices": [
+          {
+            "filename": "rpds_py-2026.9.1.dist-info/licenses/LICENSE",
+            "sha256": "314e4e91be3baa93c0fb4bccc9e4e97cd643eb839b065af921782c2175fe9909"
+          }
+        ],
+        "license_evidence_status": "recorded"
+      },
+      {
+        "name": "six",
+        "version": "1.17.0",
+        "modes": [
+          "runtime",
+          "dev"
+        ],
+        "wheel_filename": "six-1.17.0-py2.py3-none-any.whl",
+        "wheel_sha256": "4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274",
+        "source": "https://files.pythonhosted.org/packages/b7/ce/149a00dd41f10bc29e5921b496af8b574d8413afcd5e30dfa0ed46c2cc5e/six-1.17.0-py2.py3-none-any.whl",
+        "license_expression": null,
+        "notices": [
+          {
+            "filename": "six-1.17.0.dist-info/LICENSE",
+            "sha256": "4375ba20e2b9c6c4e7cad2940a628fd90e95cc3d50ee92aae755715d8ba1fbd0"
+          }
+        ],
+        "license_evidence_status": "recorded"
+      },
+      {
+        "name": "soupsieve",
+        "version": "4.1.4",
+        "modes": [
+          "runtime",
+          "dev"
+        ],
+        "wheel_filename": "soupsieve-4.1.4-py3-none-any.whl",
+        "wheel_sha256": "03bbb16915c1e13a4746fdc84a97e5999888aae3208516604d7bfc786aba0aef",
+        "source": "https://files.pythonhosted.org/packages/e6/50/3ff53ec2d16bac3a7b21def7c2773a32a5aebe45d01c6adf96b685cb6504/soupsieve-4.1.4-py3-none-any.whl",
+        "license_expression": "MIT",
+        "notices": [
+          {
+            "filename": "soupsieve-4.1.4.dist-info/licenses/LICENSE.md",
+            "sha256": "76a0acdb98c3a63681e20b6f096699ef8cad5fb35d56eef8387e0fa71d797a9a"
+          }
+        ],
+        "license_evidence_status": "recorded"
+      },
+      {
+        "name": "typing-extensions",
+        "version": "4.16.0",
+        "modes": [
+          "runtime",
+          "dev"
+        ],
+        "wheel_filename": "typing_extensions-4.16.0-py3-none-any.whl",
+        "wheel_sha256": "481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8",
+        "source": "https://files.pythonhosted.org/packages/49/d3/b8441a820a491ddfc024b0b0cf0393375b75ea13866d9c66727e54c2fc80/typing_extensions-4.16.0-py3-none-any.whl",
+        "license_expression": "PSF-2.0",
+        "notices": [
+          {
+            "filename": "typing_extensions-4.16.0.dist-info/licenses/LICENSE",
+            "sha256": "3b2f81fe21d181c499c59a256c8e1968455d6689d269aa85373bfb6af41da3bf"
+          }
+        ],
+        "license_evidence_status": "recorded"
+      },
+      {
+        "name": "typing-inspection",
+        "version": "0.4.5",
+        "modes": [
+          "runtime",
+          "dev"
+        ],
+        "wheel_filename": "typing_inspection-0.4.5-py3-none-any.whl",
+        "wheel_sha256": "bc210535442b39e1bf2805e0c7a17dfd6a4ace760c84c7f7d16245d23a6b1c39",
+        "source": "https://files.pythonhosted.org/packages/de/0c/ea2544850a7c135e15033a5c7a8e7211136184b7ae63e2239d557c2b3019/typing_inspection-0.4.5-py3-none-any.whl",
+        "license_expression": "MIT",
+        "notices": [
+          {
+            "filename": "typing_inspection-0.4.5.dist-info/licenses/LICENSE",
+            "sha256": "804b59b25f2c31bd278f9202a19ae49a3945aa2664387e2d0a128c7cacc61ec3"
+          }
+        ],
+        "license_evidence_status": "recorded"
+      },
+      {
+        "name": "webencodings",
+        "version": "0.6.1",
+        "modes": [
+          "runtime",
+          "dev"
+        ],
+        "wheel_filename": "webencodings-0.6.1-py3-none-any.whl",
+        "wheel_sha256": "7fab6269c8bf237c657876b52058ccb182e861518d1c695c1a9aaa8c1c105d5b",
+        "source": "https://files.pythonhosted.org/packages/77/c6/040cbc72480d789a5f40d63fb484d3106554c4dfa2d2b70ad5022057750f/webencodings-0.6.1-py3-none-any.whl",
+        "license_expression": null,
+        "notices": [
+          {
+            "filename": "webencodings-0.6.1.dist-info/licenses/LICENSE",
+            "sha256": "e06ef33485e7498ad592887c41fa79cc8a7fecde576c7210e11bfdddef58040e"
+          }
+        ],
+        "license_evidence_status": "recorded"
+      },
+      {
+        "name": "yarl",
+        "version": "1.25.1",
+        "modes": [
+          "runtime",
+          "dev"
+        ],
+        "wheel_filename": "yarl-1.25.1-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+        "wheel_sha256": "be80550d9bfe83d9b62398a37081a90434e6df2d978ec345c3d2820de6beddab",
+        "source": "https://files.pythonhosted.org/packages/0e/b7/a82a49bf88340b837ef6972b508a1604ae377b9e6904b46b10cf5f1cf925/yarl-1.25.1-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+        "license_expression": null,
+        "notices": [
+          {
+            "filename": "yarl-1.25.1.dist-info/licenses/LICENSE",
+            "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+          },
+          {
+            "filename": "yarl-1.25.1.dist-info/licenses/NOTICE",
+            "sha256": "56d6ac6c8105c0a51304c21db060e361af9a8ea0af9a75c239c28b5d13693838"
+          }
+        ],
+        "license_evidence_status": "recorded"
+      }
+    ],
+    "py314-linux-x86_64": [
+      {
+        "name": "agent-client-protocol",
+        "version": "1.1.0",
+        "modes": [
+          "runtime",
+          "dev"
+        ],
+        "wheel_filename": "agent_client_protocol-1.1.0-py3-none-any.whl",
+        "wheel_sha256": "41c0860f28eee5dcc32c1e22d451008eb8280872dad5f938360a252021e52fd1",
+        "source": "https://files.pythonhosted.org/packages/a9/d1/2566083a7bd351a19a68c767974167271c4cdb754443c3137fe14653deb2/agent_client_protocol-1.1.0-py3-none-any.whl",
+        "license_expression": null,
+        "notices": [
+          {
+            "filename": "agent_client_protocol-1.1.0.dist-info/licenses/LICENSE",
+            "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+          }
+        ],
+        "license_evidence_status": "recorded"
+      },
+      {
+        "name": "aiohappyeyeballs",
+        "version": "2.7.1",
+        "modes": [
+          "runtime",
+          "dev"
+        ],
+        "wheel_filename": "aiohappyeyeballs-2.7.1-py3-none-any.whl",
+        "wheel_sha256": "9243213661e29250eb41368e5daa826fc017156c3b8a11440826b2e3ed376472",
+        "source": "https://files.pythonhosted.org/packages/71/43/1947f06babed6b3f1d7f38b0c767f52df66bfb2bc10b468c4a7de9eceff2/aiohappyeyeballs-2.7.1-py3-none-any.whl",
+        "license_expression": null,
+        "notices": [
+          {
+            "filename": "aiohappyeyeballs-2.7.1.dist-info/licenses/LICENSE",
+            "sha256": "3b2f81fe21d181c499c59a256c8e1968455d6689d269aa85373bfb6af41da3bf"
+          }
+        ],
+        "license_evidence_status": "recorded"
+      },
+      {
+        "name": "aiohttp",
+        "version": "3.14.5",
+        "modes": [
+          "runtime",
+          "dev"
+        ],
+        "wheel_filename": "aiohttp-3.14.5-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+        "wheel_sha256": "94684b879ac1d71e4238850c99b62dc1b28d9086b156a2555f082010b85a865c",
+        "source": "https://files.pythonhosted.org/packages/a6/66/55a8904b3a129fafdf94f9cc0a2e4ca09a3c914650be52355db7ad0bbdb6/aiohttp-3.14.5-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+        "license_expression": "Apache-2.0 AND MIT",
+        "notices": [
+          {
+            "filename": "aiohttp-3.14.5.dist-info/licenses/LICENSE.txt",
+            "sha256": "2e4be5fc6c4c72a466fcb665d726e049a6891981fe536c4f04b6366749461d23"
+          },
+          {
+            "filename": "aiohttp-3.14.5.dist-info/licenses/vendor/llhttp/LICENSE",
+            "sha256": "628168d68bb5a8a17e0bbefb3bd74e326e1edc20583d76f52f457c82c921867d"
+          }
+        ],
+        "license_evidence_status": "recorded"
+      },
+      {
+        "name": "aiosignal",
+        "version": "1.4.0",
+        "modes": [
+          "runtime",
+          "dev"
+        ],
+        "wheel_filename": "aiosignal-1.4.0-py3-none-any.whl",
+        "wheel_sha256": "053243f8b92b990551949e63930a839ff0cf0b0ebbe0597b0f3fb19e1a0fe82e",
+        "source": "https://files.pythonhosted.org/packages/fb/76/641ae371508676492379f16e2fa48f4e2c11741bd63c48be4b12a6b09cba/aiosignal-1.4.0-py3-none-any.whl",
+        "license_expression": null,
+        "notices": [
+          {
+            "filename": "aiosignal-1.4.0.dist-info/licenses/LICENSE",
+            "sha256": "6fd5243e92dd7f98ec69c7ac377728e74905709ff527a5bf98d6d0263c04f5b6"
+          }
+        ],
+        "license_evidence_status": "recorded"
+      },
+      {
+        "name": "annotated-types",
+        "version": "0.8.0",
+        "modes": [
+          "runtime",
+          "dev"
+        ],
+        "wheel_filename": "annotated_types-0.8.0-py3-none-any.whl",
+        "wheel_sha256": "f072f4d804ea359e4eaf198b1af7a8b0943881a87f31bb764f8bf219bb9419e0",
+        "source": "https://files.pythonhosted.org/packages/99/91/8acff4f5e50511b911bbccb72b8628a49c68ce14148cd9f6431094859a90/annotated_types-0.8.0-py3-none-any.whl",
+        "license_expression": "MIT",
+        "notices": [
+          {
+            "filename": "annotated_types-0.8.0.dist-info/licenses/LICENSE",
+            "sha256": "fe1049884b1a0d9342901e88e07f32925d24b3121d9972b6a6805fb9824b095d"
+          }
+        ],
+        "license_evidence_status": "recorded"
+      },
+      {
+        "name": "attrs",
+        "version": "26.1.0",
+        "modes": [
+          "runtime",
+          "dev"
+        ],
+        "wheel_filename": "attrs-26.1.0-py3-none-any.whl",
+        "wheel_sha256": "c647aa4a12dfbad9333ca4e71fe62ddc36f4e63b2d260a37a8b83d2f043ac309",
+        "source": "https://files.pythonhosted.org/packages/64/b4/17d4b0b2a2dc85a6df63d1157e028ed19f90d4cd97c36717afef2bc2f395/attrs-26.1.0-py3-none-any.whl",
+        "license_expression": "MIT",
+        "notices": [
+          {
+            "filename": "attrs-26.1.0.dist-info/licenses/LICENSE",
+            "sha256": "882115c95dfc2af1eeb6714f8ec6d5cbcabf667caff8729f42420da63f714e9f"
+          }
+        ],
+        "license_evidence_status": "recorded"
+      },
+      {
+        "name": "beautifulsoup4",
+        "version": "4.15.0",
+        "modes": [
+          "runtime",
+          "dev"
+        ],
+        "wheel_filename": "beautifulsoup4-4.15.0-py3-none-any.whl",
+        "wheel_sha256": "d6f88de62e1d4e38ecb1077eb9724cd0eff29d2a08ca16a401e9b9e93f117cf9",
+        "source": "https://files.pythonhosted.org/packages/88/c6/92fcd42f1ba33e1184263f25bfabf3d27c383410470f169e4b8163bf9c17/beautifulsoup4-4.15.0-py3-none-any.whl",
+        "license_expression": null,
+        "notices": [
+          {
+            "filename": "beautifulsoup4-4.15.0.dist-info/licenses/AUTHORS",
+            "sha256": "b989238918e1fdac1e46717cb405b63e92497a272413af0d989c1df6c8abcb6f"
+          },
+          {
+            "filename": "beautifulsoup4-4.15.0.dist-info/licenses/LICENSE",
+            "sha256": "55b4d8d4b1e5bc86d10efac91b74c87bcb77526b0f5b9edaf8b9cd2adc7397b2"
+          }
+        ],
+        "license_evidence_status": "recorded"
+      },
+      {
+        "name": "bleach",
+        "version": "6.4.0",
+        "modes": [
+          "runtime",
+          "dev"
+        ],
+        "wheel_filename": "bleach-6.4.0-py3-none-any.whl",
+        "wheel_sha256": "4b6b6a54fff2e69a3dde9d21cc6301220bee3c3cb792187d11403fd795031081",
+        "source": "https://files.pythonhosted.org/packages/58/9d/40b6267367182187139a4000b82a3b287d84d745bccd808e75d916920e9d/bleach-6.4.0-py3-none-any.whl",
+        "license_expression": null,
+        "notices": [
+          {
+            "filename": "bleach-6.4.0.dist-info/licenses/LICENSE",
+            "sha256": "bec2238c149a632b8fb26813f687aceabab80327f3270769c2c16157883d3130"
+          },
+          {
+            "filename": "bleach-6.4.0.dist-info/licenses/bleach/_vendor/html5lib-1.1.dist-info/LICENSE",
+            "sha256": "16a39991619e92f18680932da2a9199fdf7d95df3ecaedc52ea06218aabafd6f"
+          },
+          {
+            "filename": "bleach/_vendor/html5lib-1.1.dist-info/LICENSE",
+            "sha256": "16a39991619e92f18680932da2a9199fdf7d95df3ecaedc52ea06218aabafd6f"
+          }
+        ],
+        "license_evidence_status": "recorded"
+      },
+      {
+        "name": "frozenlist",
+        "version": "1.8.0",
+        "modes": [
+          "runtime",
+          "dev"
+        ],
+        "wheel_filename": "frozenlist-1.8.0-cp314-cp314-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl",
+        "wheel_sha256": "cba69cb73723c3f329622e34bdbf5ce1f80c21c290ff04256cff1cd3c2036ed2",
+        "source": "https://files.pythonhosted.org/packages/a7/b2/fabede9fafd976b991e9f1b9c8c873ed86f202889b864756f240ce6dd855/frozenlist-1.8.0-cp314-cp314-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl",
+        "license_expression": null,
+        "notices": [
+          {
+            "filename": "frozenlist-1.8.0.dist-info/licenses/LICENSE",
+            "sha256": "6fd5243e92dd7f98ec69c7ac377728e74905709ff527a5bf98d6d0263c04f5b6"
+          }
+        ],
+        "license_evidence_status": "recorded"
+      },
+      {
+        "name": "greenlet",
+        "version": "3.5.6",
+        "modes": [
+          "dev"
+        ],
+        "wheel_filename": "greenlet-3.5.6-cp314-cp314-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl",
+        "wheel_sha256": "9a09d59bef1db94f384b5bcc2d523694d338f3df6b757aeeaf7baca5d0c0be88",
+        "source": "https://files.pythonhosted.org/packages/45/ac/28fa7a9e50f2859466214c4ac584d776db52c1604ad4dd158960a5af2a1f/greenlet-3.5.6-cp314-cp314-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl",
+        "license_expression": "MIT AND PSF-2.0",
+        "notices": [
+          {
+            "filename": "greenlet-3.5.6.dist-info/licenses/LICENSE",
+            "sha256": "769831d6e5dfaf2c20802faccff1fafb4c2025dd8f6253dfa47fcad59d4d0979"
+          },
+          {
+            "filename": "greenlet-3.5.6.dist-info/licenses/LICENSE.PSF",
+            "sha256": "e5ff3c23c110e494cd7d736c10fd96d462457bafeca310840db6527298c7d46b"
+          }
+        ],
+        "license_evidence_status": "recorded"
+      },
+      {
+        "name": "idna",
+        "version": "3.21",
+        "modes": [
+          "runtime",
+          "dev"
+        ],
+        "wheel_filename": "idna-3.21-py3-none-any.whl",
+        "wheel_sha256": "387ab0bbea1ee7a196ea5b24eb007bad0242cc3127fe96713939942bc9e720d7",
+        "source": "https://files.pythonhosted.org/packages/1a/b2/3b613e8a32f9de30d202ae40031f4946248eb716797a3ecb4fc9d9610ef5/idna-3.21-py3-none-any.whl",
+        "license_expression": "BSD-3-Clause",
+        "notices": [
+          {
+            "filename": "idna-3.21.dist-info/licenses/LICENSE.md",
+            "sha256": "1a9a4f0e3d479a27240ddd59a9137a66ab4a0f9dfdc8ca6188cc0bfd85187f04"
+          }
+        ],
+        "license_evidence_status": "recorded"
+      },
+      {
+        "name": "jsonschema",
+        "version": "4.26.0",
+        "modes": [
+          "runtime",
+          "dev"
+        ],
+        "wheel_filename": "jsonschema-4.26.0-py3-none-any.whl",
+        "wheel_sha256": "d489f15263b8d200f8387e64b4c3a75f06629559fb73deb8fdfb525f2dab50ce",
+        "source": "https://files.pythonhosted.org/packages/69/90/f63fb5873511e014207a475e2bb4e8b2e570d655b00ac19a9a0ca0a385ee/jsonschema-4.26.0-py3-none-any.whl",
+        "license_expression": "MIT",
+        "notices": [
+          {
+            "filename": "jsonschema-4.26.0.dist-info/licenses/COPYING",
+            "sha256": "4f92a015a13c4d1a040bef018aa13430b4f1bc73b41b16bb846c346766de7439"
+          }
+        ],
+        "license_evidence_status": "recorded"
+      },
+      {
+        "name": "jsonschema-specifications",
+        "version": "2025.9.1",
+        "modes": [
+          "runtime",
+          "dev"
+        ],
+        "wheel_filename": "jsonschema_specifications-2025.9.1-py3-none-any.whl",
+        "wheel_sha256": "98802fee3a11ee76ecaca44429fda8a41bff98b00a0f2838151b113f210cc6fe",
+        "source": "https://files.pythonhosted.org/packages/41/45/1a4ed80516f02155c51f51e8cedb3c1902296743db0bbc66608a0db2814f/jsonschema_specifications-2025.9.1-py3-none-any.whl",
+        "license_expression": "MIT",
+        "notices": [
+          {
+            "filename": "jsonschema_specifications-2025.9.1.dist-info/licenses/COPYING",
+            "sha256": "42dcd63495f87b4eb7c7757afa379bb55a53f94afd7a5f657d9adf57236e515c"
+          }
+        ],
+        "license_evidence_status": "recorded"
+      },
+      {
+        "name": "markdown-it-py",
+        "version": "3.0.0",
+        "modes": [
+          "runtime",
+          "dev"
+        ],
+        "wheel_filename": "markdown_it_py-3.0.0-py3-none-any.whl",
+        "wheel_sha256": "355216845c60bd96232cd8d8c40e8f9765cc86f46880e43a8fd22dc1a1a8cab1",
+        "source": "https://files.pythonhosted.org/packages/42/d7/1ec15b46af6af88f19b8e5ffea08fa375d433c998b8a7639e76935c14f1f/markdown_it_py-3.0.0-py3-none-any.whl",
+        "license_expression": null,
+        "notices": [],
+        "license_evidence_status": "unknown"
+      },
+      {
+        "name": "mdurl",
+        "version": "0.1.2",
+        "modes": [
+          "runtime",
+          "dev"
+        ],
+        "wheel_filename": "mdurl-0.1.2-py3-none-any.whl",
+        "wheel_sha256": "84008a41e51615a49fc9966191ff91509e3c40b939176e643fd50a5c2196b8f8",
+        "source": "https://files.pythonhosted.org/packages/b3/38/89ba8ad64ae25be8de66a6d463314cf1eb366222074cfda9ee839c56a4b4/mdurl-0.1.2-py3-none-any.whl",
+        "license_expression": null,
+        "notices": [],
+        "license_evidence_status": "unknown"
+      },
+      {
+        "name": "multidict",
+        "version": "7.2.1",
+        "modes": [
+          "runtime",
+          "dev"
+        ],
+        "wheel_filename": "multidict-7.2.1-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+        "wheel_sha256": "822a7fcd33f6922b650e1b26594f09d53c5d011fe655fea7ded27b2728ce2a1b",
+        "source": "https://files.pythonhosted.org/packages/3b/8f/bff861e3bd5a7cc13bd1f040d22aee8aa32b4f2755bba29b0c31a1d2ae25/multidict-7.2.1-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+        "license_expression": "Apache-2.0",
+        "notices": [
+          {
+            "filename": "multidict-7.2.1.dist-info/licenses/LICENSE",
+            "sha256": "2e4be5fc6c4c72a466fcb665d726e049a6891981fe536c4f04b6366749461d23"
+          }
+        ],
+        "license_evidence_status": "recorded"
+      },
+      {
+        "name": "playwright",
+        "version": "1.65.3",
+        "modes": [
+          "dev"
+        ],
+        "wheel_filename": "playwright-1.65.3-py3-none-manylinux1_x86_64.whl",
+        "wheel_sha256": "e1615b0858acfc20ca2b81bfdb74a0792a5e614889f296300d222446a55a77bf",
+        "source": "https://files.pythonhosted.org/packages/83/c3/a8f0cdfb74f3f003cef75d542043a051927ba13d9d32d1d4852601bff53e/playwright-1.65.3-py3-none-manylinux1_x86_64.whl",
+        "license_expression": "Apache-2.0",
+        "notices": [
+          {
+            "filename": "playwright-1.65.3.dist-info/licenses/LICENSE",
+            "sha256": "7fab1461b41970ff376f1c9303a637076bfaaeb71cd12dd3a1c44aaf59a1a2b9"
+          },
+          {
+            "filename": "playwright/driver/LICENSE",
+            "sha256": "8e603aa87c70d36e497004f0dec63111511cb61b7d65ace12e10ea791599286c"
+          },
+          {
+            "filename": "playwright/driver/package/LICENSE",
+            "sha256": "45873d00a0dd243596deb4aa23b2493b3d1f0671921bf2538ea431d7380220eb"
+          }
+        ],
+        "license_evidence_status": "recorded"
+      },
+      {
+        "name": "propcache",
+        "version": "0.5.4",
+        "modes": [
+          "runtime",
+          "dev"
+        ],
+        "wheel_filename": "propcache-0.5.4-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+        "wheel_sha256": "cc07876cfb079b6f6f36d21ce75784ad6c2c6b563eeac0ed26c2fa2669b85df9",
+        "source": "https://files.pythonhosted.org/packages/96/d3/e97cd6f5de2176bd90ed4076c7a9b5e09d0f0b9687d00a576507988bb62c/propcache-0.5.4-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+        "license_expression": null,
+        "notices": [
+          {
+            "filename": "propcache-0.5.4.dist-info/licenses/LICENSE",
+            "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+          },
+          {
+            "filename": "propcache-0.5.4.dist-info/licenses/NOTICE",
+            "sha256": "56d6ac6c8105c0a51304c21db060e361af9a8ea0af9a75c239c28b5d13693838"
+          }
+        ],
+        "license_evidence_status": "recorded"
+      },
+      {
+        "name": "pydantic",
+        "version": "2.14.4",
+        "modes": [
+          "runtime",
+          "dev"
+        ],
+        "wheel_filename": "pydantic-2.14.4-py3-none-any.whl",
+        "wheel_sha256": "653a2ad9f6d8858529c77c72717d0ea991d6c6837fe683246b2f4b2bbfc3fadc",
+        "source": "https://files.pythonhosted.org/packages/8a/8c/824a686c4ba815ddb0722f9e66272088bccd4e1ae1d2f7015375e4a4fc7f/pydantic-2.14.4-py3-none-any.whl",
+        "license_expression": "MIT",
+        "notices": [
+          {
+            "filename": "pydantic-2.14.4.dist-info/licenses/LICENSE",
+            "sha256": "a9e186f3ca16b5eef84318e7a701721351a00cb7b8ae3a4394b67b49e3529ef3"
+          }
+        ],
+        "license_evidence_status": "recorded"
+      },
+      {
+        "name": "pydantic-core",
+        "version": "2.50.5",
+        "modes": [
+          "runtime",
+          "dev"
+        ],
+        "wheel_filename": "pydantic_core-2.50.5-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+        "wheel_sha256": "88b543705849d0c59343f97c38296dbf59eb7b3c9565bd4fe1ed638ba38da5ed",
+        "source": "https://files.pythonhosted.org/packages/79/e3/df03dc4e10c460d37dad8921ec9c6f177bc33d4f2da808d5ae4d8f11acfe/pydantic_core-2.50.5-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+        "license_expression": "MIT",
+        "notices": [
+          {
+            "filename": "pydantic_core-2.50.5.dist-info/licenses/LICENSE",
+            "sha256": "2afdd30d54b4d62b6f488a6bcc1546e84ec5061f13f4209c03d012348783795a"
+          }
+        ],
+        "license_evidence_status": "recorded"
+      },
+      {
+        "name": "referencing",
+        "version": "0.37.0",
+        "modes": [
+          "runtime",
+          "dev"
+        ],
+        "wheel_filename": "referencing-0.37.0-py3-none-any.whl",
+        "wheel_sha256": "381329a9f99628c9069361716891d34ad94af76e461dcb0335825aecc7692231",
+        "source": "https://files.pythonhosted.org/packages/2c/58/ca301544e1fa93ed4f80d724bf5b194f6e4b945841c5bfd555878eea9fcb/referencing-0.37.0-py3-none-any.whl",
+        "license_expression": "MIT",
+        "notices": [
+          {
+            "filename": "referencing-0.37.0.dist-info/licenses/COPYING",
+            "sha256": "42dcd63495f87b4eb7c7757afa379bb55a53f94afd7a5f657d9adf57236e515c"
+          }
+        ],
+        "license_evidence_status": "recorded"
+      },
+      {
+        "name": "rfc3339-validator",
+        "version": "0.1.4",
+        "modes": [
+          "runtime",
+          "dev"
+        ],
+        "wheel_filename": "rfc3339_validator-0.1.4-py2.py3-none-any.whl",
+        "wheel_sha256": "24f6ec1eda14ef823da9e36ec7113124b39c04d50a4d3d3a3c2859577e7791fa",
+        "source": "https://files.pythonhosted.org/packages/7b/44/4e421b96b67b2daff264473f7465db72fbdf36a07e05494f50300cc7b0c6/rfc3339_validator-0.1.4-py2.py3-none-any.whl",
+        "license_expression": null,
+        "notices": [],
+        "license_evidence_status": "unknown"
+      },
+      {
+        "name": "rpds-py",
+        "version": "2026.9.1",
+        "modes": [
+          "runtime",
+          "dev"
+        ],
+        "wheel_filename": "rpds_py-2026.9.1-cp314-cp314-manylinux_2_17_x86_64.manylinux2014_x86_64.whl",
+        "wheel_sha256": "eac2f5dbafd585dfe31f86a23ebf0d3ba480a9d49ebc87947267b5608d4ea0cd",
+        "source": "https://files.pythonhosted.org/packages/22/9d/d08a1128ab199b2f0cf25bfeb0639bd05119fff4b7c47bec24ef9a8ec23f/rpds_py-2026.9.1-cp314-cp314-manylinux_2_17_x86_64.manylinux2014_x86_64.whl",
+        "license_expression": "MIT",
+        "notices": [
+          {
+            "filename": "rpds_py-2026.9.1.dist-info/licenses/LICENSE",
+            "sha256": "314e4e91be3baa93c0fb4bccc9e4e97cd643eb839b065af921782c2175fe9909"
+          }
+        ],
+        "license_evidence_status": "recorded"
+      },
+      {
+        "name": "six",
+        "version": "1.17.0",
+        "modes": [
+          "runtime",
+          "dev"
+        ],
+        "wheel_filename": "six-1.17.0-py2.py3-none-any.whl",
+        "wheel_sha256": "4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274",
+        "source": "https://files.pythonhosted.org/packages/b7/ce/149a00dd41f10bc29e5921b496af8b574d8413afcd5e30dfa0ed46c2cc5e/six-1.17.0-py2.py3-none-any.whl",
+        "license_expression": null,
+        "notices": [
+          {
+            "filename": "six-1.17.0.dist-info/LICENSE",
+            "sha256": "4375ba20e2b9c6c4e7cad2940a628fd90e95cc3d50ee92aae755715d8ba1fbd0"
+          }
+        ],
+        "license_evidence_status": "recorded"
+      },
+      {
+        "name": "soupsieve",
+        "version": "4.1.4",
+        "modes": [
+          "runtime",
+          "dev"
+        ],
+        "wheel_filename": "soupsieve-4.1.4-py3-none-any.whl",
+        "wheel_sha256": "03bbb16915c1e13a4746fdc84a97e5999888aae3208516604d7bfc786aba0aef",
+        "source": "https://files.pythonhosted.org/packages/e6/50/3ff53ec2d16bac3a7b21def7c2773a32a5aebe45d01c6adf96b685cb6504/soupsieve-4.1.4-py3-none-any.whl",
+        "license_expression": "MIT",
+        "notices": [
+          {
+            "filename": "soupsieve-4.1.4.dist-info/licenses/LICENSE.md",
+            "sha256": "76a0acdb98c3a63681e20b6f096699ef8cad5fb35d56eef8387e0fa71d797a9a"
+          }
+        ],
+        "license_evidence_status": "recorded"
+      },
+      {
+        "name": "typing-extensions",
+        "version": "4.16.0",
+        "modes": [
+          "runtime",
+          "dev"
+        ],
+        "wheel_filename": "typing_extensions-4.16.0-py3-none-any.whl",
+        "wheel_sha256": "481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8",
+        "source": "https://files.pythonhosted.org/packages/49/d3/b8441a820a491ddfc024b0b0cf0393375b75ea13866d9c66727e54c2fc80/typing_extensions-4.16.0-py3-none-any.whl",
+        "license_expression": "PSF-2.0",
+        "notices": [
+          {
+            "filename": "typing_extensions-4.16.0.dist-info/licenses/LICENSE",
+            "sha256": "3b2f81fe21d181c499c59a256c8e1968455d6689d269aa85373bfb6af41da3bf"
+          }
+        ],
+        "license_evidence_status": "recorded"
+      },
+      {
+        "name": "typing-inspection",
+        "version": "0.4.5",
+        "modes": [
+          "runtime",
+          "dev"
+        ],
+        "wheel_filename": "typing_inspection-0.4.5-py3-none-any.whl",
+        "wheel_sha256": "bc210535442b39e1bf2805e0c7a17dfd6a4ace760c84c7f7d16245d23a6b1c39",
+        "source": "https://files.pythonhosted.org/packages/de/0c/ea2544850a7c135e15033a5c7a8e7211136184b7ae63e2239d557c2b3019/typing_inspection-0.4.5-py3-none-any.whl",
+        "license_expression": "MIT",
+        "notices": [
+          {
+            "filename": "typing_inspection-0.4.5.dist-info/licenses/LICENSE",
+            "sha256": "804b59b25f2c31bd278f9202a19ae49a3945aa2664387e2d0a128c7cacc61ec3"
+          }
+        ],
+        "license_evidence_status": "recorded"
+      },
+      {
+        "name": "webencodings",
+        "version": "0.6.1",
+        "modes": [
+          "runtime",
+          "dev"
+        ],
+        "wheel_filename": "webencodings-0.6.1-py3-none-any.whl",
+        "wheel_sha256": "7fab6269c8bf237c657876b52058ccb182e861518d1c695c1a9aaa8c1c105d5b",
+        "source": "https://files.pythonhosted.org/packages/77/c6/040cbc72480d789a5f40d63fb484d3106554c4dfa2d2b70ad5022057750f/webencodings-0.6.1-py3-none-any.whl",
+        "license_expression": null,
+        "notices": [
+          {
+            "filename": "webencodings-0.6.1.dist-info/licenses/LICENSE",
+            "sha256": "e06ef33485e7498ad592887c41fa79cc8a7fecde576c7210e11bfdddef58040e"
+          }
+        ],
+        "license_evidence_status": "recorded"
+      },
+      {
+        "name": "yarl",
+        "version": "1.25.1",
+        "modes": [
+          "runtime",
+          "dev"
+        ],
+        "wheel_filename": "yarl-1.25.1-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+        "wheel_sha256": "30eec96e8a91bd588ce897c9543f6d5d8d34b28fbcba28a4dedf20ebeae9fe57",
+        "source": "https://files.pythonhosted.org/packages/a2/be/415b00c0fe5a0615b062a456b26623d7ec91c2bee20faea1a14045aa0469/yarl-1.25.1-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+        "license_expression": null,
+        "notices": [
+          {
+            "filename": "yarl-1.25.1.dist-info/licenses/LICENSE",
+            "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+          },
+          {
+            "filename": "yarl-1.25.1.dist-info/licenses/NOTICE",
+            "sha256": "56d6ac6c8105c0a51304c21db060e361af9a8ea0af9a75c239c28b5d13693838"
+          }
+        ],
+        "license_evidence_status": "recorded"
+      }
+    ]
+  }
+}

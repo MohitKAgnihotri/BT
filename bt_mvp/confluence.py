@@ -9,6 +9,8 @@ import tempfile
 from typing import Callable
 from urllib.parse import urlsplit
 
+from .executables import NativeExecutableError, verified_executable
+
 
 _CANONICAL_PAGE_PATH = re.compile(r"(?:/wiki)?/spaces/[^/]+/pages/([0-9]+)(?:/[^/]+)?/?$")
 
@@ -27,7 +29,21 @@ class ConfluenceDraft:
     metadata: dict
 
 
-def _native_json(command, runner):
+def _configured_native_command(command, runner, error_type):
+    if runner is not None:
+        return command, runner
+    try:
+        executable = verified_executable("twg")
+    except NativeExecutableError as exc:
+        raise error_type(
+            "Native Confluence CLI is not approved; configure BT_NATIVE_EXECUTABLES "
+            "with an explicitly approved local executable."
+        ) from exc
+    return [executable, *command[1:]], subprocess.run
+
+
+def _native_json(command, runner=None):
+    command, runner = _configured_native_command(command, runner, ValueError)
     try:
         result = runner(command, shell=False, capture_output=True, text=True,
                         check=False, timeout=120)
@@ -41,7 +57,7 @@ def _native_json(command, runner):
         raise ValueError("Native Confluence result unavailable; do not retry writes automatically") from exc
 
 
-def fetch_draft(page_url, *, runner=subprocess.run, draft=True):
+def fetch_draft(page_url, *, runner=None, draft=True):
     requested = _validate_page_url(page_url)
     with tempfile.TemporaryDirectory(prefix="bt-confluence-html-") as directory:
         output = Path(directory) / "page.html"
@@ -85,7 +101,7 @@ def fetch_draft(page_url, *, runner=subprocess.run, draft=True):
         return ConfluenceDraft(data["id"], source, version, token, html, metadata)
 
 
-def apply_native_edits(draft, edits, *, runner=subprocess.run):
+def apply_native_edits(draft, edits, *, runner=None):
     with tempfile.TemporaryDirectory(prefix="bt-confluence-edits-") as directory:
         path = Path(directory) / "edits.json"
         path.touch(mode=0o600)
@@ -96,7 +112,7 @@ def apply_native_edits(draft, edits, *, runner=subprocess.run):
                              "-o", "json"], runner)
 
 
-def fetch_space_instructions(draft, *, runner=subprocess.run):
+def fetch_space_instructions(draft, *, runner=None):
     if draft.metadata.get("hasSpaceInstructions") is False:
         return ""
     space_id = draft.metadata.get("spaceId")
@@ -211,7 +227,7 @@ def _version_string(value: object) -> str | None:
 def fetch_page(
     page_url: str,
     *,
-    runner: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
+    runner: Callable[..., subprocess.CompletedProcess[str]] | None = None,
 ) -> ConfluencePage:
     requested_url = _validate_page_url(page_url)
     with tempfile.TemporaryDirectory(prefix="bt-confluence-") as output_directory:
@@ -235,6 +251,7 @@ def fetch_page(
             "--site",
             urlsplit(requested_url).hostname,
         ]
+        command, runner = _configured_native_command(command, runner, ConfluenceReadError)
         try:
             result = runner(command, shell=False, capture_output=True, text=True, check=False)
         except OSError as exc:

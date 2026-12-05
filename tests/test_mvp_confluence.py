@@ -1,11 +1,14 @@
 import copy
+import hashlib
 import json
+import os
 from dataclasses import asdict
 from datetime import datetime, timezone
 from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from bt_mvp.confluence import ConfluenceReadError, fetch_page
 
@@ -294,6 +297,29 @@ class ConfluenceAdapterTests(unittest.TestCase):
     def test_fetch_page_rejects_host_suffix_lookalike(self):
         with self.assertRaises(ConfluenceReadError):
             fetch_page("https://atlassian.net.evil.com/wiki/spaces/ENG/pages/12345/x", runner=None)
+
+    def test_real_page_reader_requires_approval_before_native_spawn(self):
+        with tempfile.TemporaryDirectory() as directory:
+            malformed_manifest = Path(directory) / "manifest.json"
+            malformed_manifest.write_text('{"private": "manifest contents"', encoding="utf-8")
+            for value in (None, str(malformed_manifest)):
+                with self.subTest(manifest="absent" if value is None else "malformed"):
+                    with patch.dict(os.environ, {}, clear=False):
+                        if value is None:
+                            os.environ.pop("BT_NATIVE_EXECUTABLES", None)
+                        else:
+                            os.environ["BT_NATIVE_EXECUTABLES"] = value
+                        with patch(
+                            "subprocess.Popen",
+                            side_effect=OSError("test spawn should not be reached"),
+                        ) as process:
+                            with self.assertRaises(ConfluenceReadError) as raised:
+                                fetch_page(PAGE_URL)
+
+                    self.assertIn("BT_NATIVE_EXECUTABLES", str(raised.exception))
+                    self.assertIsNotNone(raised.exception.__cause__)
+                    self.assertNotIn("private", str(raised.exception))
+                    process.assert_not_called()
 
     def test_self_hosted_host_allowed_via_environment(self):
         import os
