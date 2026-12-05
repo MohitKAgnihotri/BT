@@ -60,6 +60,143 @@ class WorkspaceBrowserTests(unittest.TestCase):
             self.process.terminate()
         self.process.communicate(timeout=10)
 
+    def control_events(self):
+        page = self.page
+        page.add_init_script("""
+          window.EventSource = class {
+            constructor() { window.controlledEvents = this; }
+            close() {}
+          };
+          window.stateFetches = {started: 0, finished: 0};
+          const fetch = window.fetch.bind(window);
+          window.fetch = async (...args) => {
+            const state = args[0] === '/api/state';
+            if (state) ++window.stateFetches.started;
+            try { return await fetch(...args); }
+            finally { if (state) ++window.stateFetches.finished; }
+          };
+        """)
+        page.reload()
+        page.wait_for_function("() => Boolean(window.controlledEvents?.onmessage)")
+        snapshot = page.request.get(self.url + "api/state").json()
+        page.evaluate("""state => window.controlledEvents.onmessage({
+          data: JSON.stringify({type: 'snapshot', state})
+        })""", snapshot)
+        page.locator("#document .spec-section").first.wait_for()
+        page.clock.install()
+        return snapshot
+
+    def emit_events(self, event_type="participant_status", count=20):
+        self.page.evaluate("""({type, count}) => {
+          for (let i = 0; i < count; ++i) window.controlledEvents.onmessage({
+            data: JSON.stringify({type, participant: 'risk-reviewer', status: 'idle',
+              turn: 'controlled-turn', thread_id: null, text: 'streamed text'})
+          });
+        }""", {"type": event_type, "count": count})
+        self.page.clock.run_for(100)
+
+    def test_event_bursts_coalesce_and_refresh_latest_state(self):
+        page = self.page
+        older = self.control_events()
+        self.open_comment()
+        draft = page.locator("#comment-body")
+        draft.fill("Keep my unsent comment")
+        page.locator("#comment-controls .agent-picker summary").click()
+        page.locator('#comment-controls input[value="risk-reviewer"]').check()
+        draft.focus()
+        draft.evaluate("el => el.setSelectionRange(3, 8)")
+        held = []
+        page.route("**/api/state", lambda route: held.append(route))
+        self.emit_events()
+        page.wait_for_function("() => window.stateFetches.started >= 1")
+        self.assertEqual(1, page.evaluate("window.stateFetches.started"))
+        response = page.request.post(self.url + "api/participants",
+                                     data={"display_name": "Latest burst peer"},
+                                     headers={"x-bt-workspace": "1"})
+        self.assertTrue(response.ok)
+        self.emit_events()
+        self.assertEqual(1, page.evaluate("window.stateFetches.started"))
+        held[0].fulfill(json=older)
+        page.wait_for_function("() => window.stateFetches.started >= 2")
+        page.wait_for_function("() => window.stateFetches.finished >= 1")
+        self.assertEqual(2, len(held))
+        held[1].continue_()
+        page.locator("#participants").filter(has_text="Latest burst peer").wait_for()
+        self.assertEqual(2, page.evaluate("window.stateFetches.started"))
+        self.assertEqual("Keep my unsent comment", draft.input_value())
+        self.assertTrue(page.locator(
+            '#comment-controls input[value="risk-reviewer"]').is_checked())
+        self.assertTrue(draft.evaluate("el => el === document.activeElement"))
+        self.assertEqual([3, 8], draft.evaluate("el => [el.selectionStart, el.selectionEnd]"))
+        self.emit_events("agent_delta")
+        self.assertEqual(2, page.evaluate("window.stateFetches.started"))
+
+    def test_failed_coalesced_refresh_allows_next_event_to_recover(self):
+        page = self.page
+        self.control_events()
+        held = []
+        page.route("**/api/state", lambda route: held.append(route))
+        self.emit_events()
+        page.wait_for_function("() => window.stateFetches.started >= 1")
+        self.assertEqual(1, len(held))
+        held[0].fulfill(status=500, json={"error": "Refresh unavailable"})
+        page.locator("#error").filter(has_text="Refresh unavailable").wait_for()
+        page.clock.run_for(100)
+        self.assertEqual(1, page.evaluate("window.stateFetches.started"))
+        response = page.request.post(self.url + "api/participants",
+                                     data={"display_name": "Recovered refresh peer"},
+                                     headers={"x-bt-workspace": "1"})
+        self.assertTrue(response.ok)
+        self.emit_events()
+        page.wait_for_function("() => window.stateFetches.started >= 2")
+        self.assertEqual(2, len(held))
+        held[1].continue_()
+        page.locator("#participants").filter(has_text="Recovered refresh peer").wait_for()
+        self.assertEqual(2, page.evaluate("window.stateFetches.started"))
+
+    def test_new_sse_snapshot_wins_over_older_http_refresh(self):
+        page = self.page
+        older = self.control_events()
+        held = []
+        page.route("**/api/state", lambda route: held.append(route))
+        self.emit_events(count=1)
+        page.wait_for_function("() => window.stateFetches.started === 1")
+        response = page.request.post(self.url + "api/participants",
+                                     data={"display_name": "Newer snapshot peer"},
+                                     headers={"x-bt-workspace": "1"})
+        self.assertTrue(response.ok)
+        newer = page.request.get(self.url + "api/state").json()
+        page.evaluate("""state => window.controlledEvents.onmessage({
+          data: JSON.stringify({type: 'snapshot', state})
+        })""", newer)
+        page.locator("#participants").filter(has_text="Newer snapshot peer").wait_for()
+        held[0].fulfill(json=older)
+        page.wait_for_function("() => window.stateFetches.finished === 1")
+        page.clock.run_for(100)
+        self.assertIn("Newer snapshot peer", page.locator("#participants").inner_text())
+
+    def test_event_queued_during_failed_refresh_is_not_lost(self):
+        page = self.page
+        self.control_events()
+        held = []
+        page.route("**/api/state", lambda route: held.append(route))
+        self.emit_events(count=1)
+        page.wait_for_function("() => window.stateFetches.started === 1")
+        response = page.request.post(self.url + "api/participants",
+                                     data={"display_name": "Queued recovery peer"},
+                                     headers={"x-bt-workspace": "1"})
+        self.assertTrue(response.ok)
+        self.emit_events()
+        self.assertEqual(1, page.evaluate("window.stateFetches.started"))
+        held[0].fulfill(status=500, json={"error": "Refresh unavailable"})
+        page.locator("#error").filter(has_text="Refresh unavailable").wait_for()
+        page.clock.run_for(100)
+        self.assertEqual(2, page.evaluate("window.stateFetches.started"))
+        held[1].continue_()
+        page.locator("#participants").filter(has_text="Queued recovery peer").wait_for()
+        page.clock.run_for(100)
+        self.assertEqual(2, page.evaluate("window.stateFetches.started"))
+
     def test_collaboration_toggle_is_opt_in_and_starts_no_agent_turns(self):
         page = self.page
         toggle = page.get_by_role("checkbox", name="Agent collaboration", exact=True)
