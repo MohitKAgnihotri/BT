@@ -1,9 +1,12 @@
 import asyncio
+from contextlib import asynccontextmanager
+import hashlib
 import json
 import os
 from pathlib import Path
 import sys
 import tempfile
+import threading
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -14,11 +17,13 @@ from pydantic import TypeAdapter, ValidationError
 
 ROOT = Path(__file__).resolve().parents[1]
 FAKE_AGENT = ROOT / "tests" / "fixtures" / "fake_acp_agent.py"
+SCRATCH_DIR = ROOT / ".supply-chain-scratch" / "task2-tests"
 
 
 class CopilotAcpClientTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
-        self.temp_dir = tempfile.TemporaryDirectory()
+        SCRATCH_DIR.mkdir(parents=True, exist_ok=True)
+        self.temp_dir = tempfile.TemporaryDirectory(dir=SCRATCH_DIR)
         self.temp_path = Path(self.temp_dir.name)
         self.home_dir = self.temp_path / "home"
         self.home_dir.mkdir()
@@ -35,11 +40,29 @@ class CopilotAcpClientTests(unittest.IsolatedAsyncioTestCase):
             encoding="utf-8",
         )
         fake_copilot.chmod(0o755)
+        self.manifest_path = self.home_dir / "native-executables.json"
+        self.manifest_path.write_text(
+            json.dumps({
+                "schema_version": 1,
+                "executables": {
+                    "copilot": {
+                        "path": str(fake_copilot),
+                        "sha256": hashlib.sha256(fake_copilot.read_bytes()).hexdigest(),
+                        "version": "test-version",
+                        "source": "synthetic test artifact",
+                        "license_review": "approved",
+                        "approved": True,
+                    }
+                },
+            }),
+            encoding="utf-8",
+        )
         self.environment = patch.dict(
             os.environ,
             {
                 "PATH": f"{self.bin_dir}{os.pathsep}{os.environ.get('PATH', '')}",
                 "HOME": str(self.home_dir),
+                "BT_NATIVE_EXECUTABLES": str(self.manifest_path),
             },
         )
         self.environment.start()
@@ -188,6 +211,93 @@ class CopilotAcpClientTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([], following)
         self.assertNotIn("--allow-tool", argv)
         self.assertNotIn("--allow-all", argv)
+
+    async def test_missing_approval_refuses_before_spawn_and_cleans_initialization(self):
+        os.environ.pop("BT_NATIVE_EXECUTABLES", None)
+        created_directories = []
+        original_temporary_directory = tempfile.TemporaryDirectory
+
+        def track_temporary_directory(*args, **kwargs):
+            kwargs["dir"] = SCRATCH_DIR
+            directory = original_temporary_directory(*args, **kwargs)
+            created_directories.append(directory)
+            return directory
+
+        client = CopilotAcpClient()
+        with patch("bt_mvp.copilot.tempfile.TemporaryDirectory",
+                   side_effect=track_temporary_directory), patch(
+                       "bt_mvp.copilot.spawn_agent_process",
+                       side_effect=OSError("test spawn should not be reached"),
+                   ) as spawn:
+            with self.assertRaises(CopilotError) as raised:
+                await client.__aenter__()
+
+        self.assertIn("BT_NATIVE_EXECUTABLES", str(raised.exception))
+        self.assertIsNotNone(raised.exception.__cause__)
+        self.assertEqual([], self.read_events())
+        spawn.assert_not_called()
+        self.assertIsNone(client._exit_stack)
+        self.assertIsNone(client._working_directory)
+        self.assertEqual(1, len(created_directories))
+        self.assertFalse(Path(created_directories[0].name).exists())
+
+    async def test_verification_does_not_block_loop_or_spawn_early(self):
+        approved_copilot = self.bin_dir / "copilot"
+        started = threading.Event()
+        release = threading.Event()
+        worker_finished = threading.Event()
+        spawn_paths = []
+        open_task = None
+        client = CopilotAcpClient()
+
+        def blocked_verifier(name):
+            started.set()
+            try:
+                if not release.wait(timeout=5):
+                    raise TimeoutError("test verifier was not released")
+                from bt_mvp.executables import verified_executable
+                return verified_executable(name)
+            finally:
+                worker_finished.set()
+
+        class FakeConnection:
+            async def initialize(self, **kwargs):
+                return SimpleNamespace(agent_info=None)
+
+        @asynccontextmanager
+        async def fake_spawn(_client, executable, *args, **kwargs):
+            spawn_paths.append(executable)
+            yield FakeConnection(), object()
+
+        try:
+            with patch("bt_mvp.copilot.verified_executable",
+                       side_effect=blocked_verifier, create=True), patch(
+                           "bt_mvp.copilot.spawn_agent_process", side_effect=fake_spawn
+                       ):
+                open_task = asyncio.create_task(client.__aenter__())
+                self.assertTrue(await asyncio.to_thread(started.wait, 1))
+                ticks = 0
+                for _ in range(3):
+                    ticks += 1
+                    await asyncio.sleep(0.01)
+                self.assertEqual(3, ticks)
+                self.assertEqual([], spawn_paths)
+                release.set()
+                await asyncio.wait_for(open_task, timeout=2)
+                self.assertEqual([str(approved_copilot)], spawn_paths)
+                await client.__aexit__(None, None, None)
+        finally:
+            release.set()
+            try:
+                if open_task is not None and not open_task.done():
+                    await asyncio.wait_for(open_task, timeout=2)
+            except BaseException:
+                pass
+            finally:
+                if client._exit_stack is not None:
+                    await client.__aexit__(None, None, None)
+                if started.is_set():
+                    self.assertTrue(await asyncio.to_thread(worker_finished.wait, 1))
 
 
 if __name__ == "__main__":

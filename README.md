@@ -100,16 +100,20 @@ These documents and schemas are proposed design baselines, not yet production co
 
 ## Validate the reference configuration
 
-Install development dependencies and run the deterministic schema/semantic checks:
+Use the reviewed local wheelhouse and matching development lock described below,
+then run the deterministic schema/semantic checks:
 
 ```bash
-python -m pip install -r requirements-dev.txt
-python -m playwright install chromium
+python scripts/validate_dependencies.py --profile py314-linux-x86_64 --mode dev
 python scripts/validate_config.py
 python -m unittest discover -s tests -v
 ```
 
-CI runs these checks for pull requests and pushes to `main`.
+Use `py313-linux-x86_64` for Python 3.13. Full browser tests additionally require
+the Chromium revision expected by the pinned Playwright package and its system
+libraries, explicitly provisioned before testing. CI provisions these inputs and
+runs both Python profiles for pull requests and pushes to `main`; browser, OS and
+runner inputs are not covered by Python wheel hashes.
 
 ## Local Confluence review MVP
 
@@ -117,20 +121,83 @@ BT remains a design proposal; this local Python prototype validates one workflow
 
 ### Prerequisites and installation
 
-- Python 3.10 or newer.
+- Linux x86_64 with Python 3.13 or 3.14. Other platforms/interpreters are
+  unqualified, not implicitly covered by a cross-target dependency resolution.
 - The `twg` CLI, authenticated for a Confluence account that can read the selected page.
 - By default only Confluence Cloud hosts (`*.atlassian.net`) are accepted. For a self-hosted
   instance, set `BT_CONFLUENCE_ALLOWED_HOSTS` to a comma-separated list of exact hostnames
   (for example `confluence.internal.example.com`); the list replaces the cloud default.
 - GitHub Copilot CLI (`copilot`), already installed and authenticated under an account permitted to process the page.
 
-Install the Python dependency in a virtual environment:
+### Reviewed dependencies and offline installation
+
+`requirements.txt` and `requirements-dev.txt` are dependency intent, not secure
+installation locks. The four files under `locks/` pin complete runtime/dev
+closures for the two qualified profiles. `locks/dependency-inventory.json`
+records selected wheel identities, public acquisition sources and available
+license/notice evidence; an unknown field is not legal or provenance approval.
+BT's MIT license does not relicense third-party packages, native CLIs or models.
+
+An operator must deliberately acquire and review matching binary wheels before
+installation, retaining their hashes/notices and approving their sources. Never
+use a runtime `pip install`, marketplace bootstrap or missing-dependency download.
+Do not silently regenerate locks or upgrade versions to make installation work.
+Dependency changes require separate review and requalification. Native CLI
+eligibility, complete payload trust and a release-wide update/rollback/SBOM
+process remain [detailed follow-up tasks](docs/work-items.md#supply-chain-and-standards-reuse-follow-up).
+
+Given an **already reviewed** wheelhouse at `/path/to/approved/wheels`, install
+without an index, source builds or network fallback (Python 3.14 runtime example):
 
 ```bash
-python3 -m venv .venv
+python3.14 -m venv .venv
 source .venv/bin/activate
-python -m pip install -r requirements.txt
+python -m pip --isolated install --no-index --find-links /path/to/approved/wheels \
+  --only-binary=:all: --require-hashes -r locks/runtime-py314-linux-x86_64.txt
+python scripts/validate_dependencies.py --profile py314-linux-x86_64 --mode runtime
 ```
+
+For Python 3.13 use `python3.13`, `runtime-py313-linux-x86_64.txt` and profile
+`py313-linux-x86_64`. For development install the matching `dev-<profile>.txt`
+instead and validate with `--mode dev`; it contains runtime dependencies too.
+Missing or altered wheels must fail rather than fetch another artifact.
+The validator checks actual interpreter/profile, installed application closure
+and lock/inventory agreement. It is not a vulnerability scanner or SBOM approval.
+Package locks do not pin interpreters, browsers, OS packages or CI runners, and
+this does not claim bit-identical builds or fully offline CI provisioning.
+
+### Explicit native executable approval
+
+New real `copilot` and `twg` launches require a local manifest selected by the
+non-secret `BT_NATIVE_EXECUTABLES` path. Missing/malformed approval, a missing or
+non-executable file, or changed bytes refuse before native execution/page-data
+dispatch. PATH alone is never approval. The valid empty
+[`examples/native-executables.json`](examples/native-executables.json) approves
+no tool; do not copy a real approval into the repository.
+
+An operator must first review each tool's source, distribution/license,
+version, payload and update behavior. Only then create a local manifest matching
+[`schemas/native-executables-v1.schema.json`](schemas/native-executables-v1.schema.json):
+`schema_version: 1`, `executables` with optional `copilot`/`twg` records containing
+an absolute `path`, lowercase SHA-256 `sha256`, nonempty `version`/`source`,
+`license_review: "approved"` and `approved: true`. Set its location explicitly:
+
+```bash
+export BT_NATIVE_EXECUTABLES=/path/to/operator-approved/native-executables.json
+```
+
+There is no automatic enrollment, trust-on-first-use, CLI download or credential
+wrapper. Existing native login remains unchanged. Refusal messages identify
+approval remediation without exposing manifest contents. Do not mark an
+unknown/unreviewed tool approved merely to unblock a run.
+
+The check verifies launcher identity, **not** interpreter/package payload,
+child-process permissions, absence of self-update or OS isolation. Same-user
+arbitrary execution remains trusted. Protocol support and local installation
+grant no data/network permission. Optional remote providers still need explicit
+authorization; local-only model inference is not required. Complete CLI
+eligibility and enforced no-network/child-process profiles remain unqualified
+follow-up work, not claims made by these digest checks.
 
 ### Run a review
 
@@ -150,7 +217,9 @@ The prototype reuses the installed CLIs' existing authentication. It makes no Co
 ### Manual authenticated smoke test
 
 1. Select a page you own or are authorized to review, and confirm its content may be processed by Copilot under your account policy.
-2. Verify that `twg` and `copilot` are installed and authenticated through your organization's approved login flow.
+2. Verify that `twg` and `copilot` have reviewed eligibility, explicit local
+   executable approval, and existing authentication through your organization's
+   approved login flow.
 3. Run the command above from a TTY, inspect the displayed source metadata, and enter `y` only if the transfer is approved.
 4. Inspect the local report and independently verify any quoted page evidence before relying on it.
 
@@ -340,4 +409,6 @@ Design status vocabulary: **Proposed**, **Accepted**, **Superseded** and **Rejec
 
 ## License
 
-No license has been selected yet. Until one is added, all rights remain with the copyright holder.
+BT is licensed under the [MIT License](LICENSE), copyright 2026 BT contributors.
+Third-party components retain their own licenses and notices; inventory evidence
+does not imply approval of an external tool's distribution or model weights.

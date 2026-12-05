@@ -1,12 +1,21 @@
 import asyncio
 import copy
+import hashlib
 import json
+import os
 from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 
-from bt_mvp.confluence import ConfluenceDraft, fetch_draft, apply_native_edits
+from bt_mvp.confluence import (
+    ConfluenceDraft,
+    apply_native_edits,
+    fetch_draft,
+    fetch_page,
+    fetch_space_instructions,
+)
 from bt_mvp.publishing import Publisher, PublishConflict, PublishUnsupported, bind_source
 from bt_mvp.workspace import Workspace
 
@@ -278,6 +287,85 @@ class PublishingTests(unittest.IsolatedAsyncioTestCase):
 
 
 class NativePublishingAdapterTests(unittest.TestCase):
+    def test_real_native_helpers_require_approval_before_spawn(self):
+        draft = ConfluenceDraft(
+            "12345", URL, "7", "snapshot", HTML,
+            {"spaceId": "42", "hasSpaceInstructions": True},
+        )
+        operations = (
+            ("draft", lambda: fetch_draft(URL)),
+            ("instructions", lambda: fetch_space_instructions(draft)),
+            ("write", lambda: apply_native_edits(
+                draft, [{"name": "deleteNode", "localId": "000000000002"}]
+            )),
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            malformed_manifest = Path(directory) / "manifest.json"
+            malformed_manifest.write_text('{"private": "manifest contents"', encoding="utf-8")
+            for operation_name, operation in operations:
+                for value in (None, str(malformed_manifest)):
+                    with self.subTest(operation=operation_name,
+                                      manifest="absent" if value is None else "malformed"):
+                        with patch.dict(os.environ, {}, clear=False):
+                            if value is None:
+                                os.environ.pop("BT_NATIVE_EXECUTABLES", None)
+                            else:
+                                os.environ["BT_NATIVE_EXECUTABLES"] = value
+                            with patch(
+                                "subprocess.Popen",
+                                side_effect=OSError("test spawn should not be reached"),
+                            ) as process:
+                                with self.assertRaises(ValueError) as raised:
+                                    operation()
+
+                        self.assertIn("BT_NATIVE_EXECUTABLES", str(raised.exception))
+                        self.assertIsNotNone(raised.exception.__cause__)
+                        self.assertNotIn("private", str(raised.exception))
+                        process.assert_not_called()
+
+    def test_approved_default_runner_uses_configured_absolute_path(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            executable = root / "twg"
+            executable.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+            executable.chmod(0o755)
+            manifest = root / "manifest.json"
+            manifest.write_text(json.dumps({
+                "schema_version": 1,
+                "executables": {
+                    "twg": {
+                        "path": str(executable),
+                        "sha256": hashlib.sha256(executable.read_bytes()).hexdigest(),
+                        "version": "test-version",
+                        "source": "synthetic test artifact",
+                        "license_review": "approved",
+                        "approved": True,
+                    }
+                },
+            }), encoding="utf-8")
+            payload = json.dumps({
+                "data": {
+                    "id": "12345",
+                    "externalUrl": URL,
+                    "title": "Design",
+                    "type": "page",
+                    "body": {
+                        "format": "md",
+                        "value": "# Design",
+                        "lossyConversion": False,
+                        "lostFeatures": [],
+                    },
+                }
+            })
+            with patch.dict(os.environ, {"BT_NATIVE_EXECUTABLES": str(manifest)}), patch(
+                "bt_mvp.confluence.subprocess.run",
+                return_value=subprocess.CompletedProcess([], 0, payload, ""),
+            ) as real_runner:
+                page = fetch_page(URL)
+
+            self.assertEqual("12345", page.page_id)
+            self.assertEqual(str(executable), real_runner.call_args.args[0][0])
+
     def test_private_bodies_and_edit_files_cleaned_and_draft_required(self):
         files = []
 

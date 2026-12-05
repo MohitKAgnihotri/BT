@@ -15,6 +15,8 @@ from acp.schema import (
 )
 from pydantic import ValidationError
 
+from .executables import NativeExecutableError, verified_executable
+
 
 _INITIALIZATION_TIMEOUT_SECONDS = 30
 
@@ -47,11 +49,12 @@ class CopilotAcpClient(Client):
         self._exit_stack.callback(self._working_directory.cleanup)
         initialized = False
         try:
+            executable = await asyncio.to_thread(verified_executable, "copilot")
             self._connection, self._process = await asyncio.wait_for(
                 self._exit_stack.enter_async_context(
                     spawn_agent_process(
                         self,
-                        "copilot",
+                        executable,
                         "--acp",
                         "--available-tools",
                         "--no-custom-instructions",
@@ -75,6 +78,11 @@ class CopilotAcpClient(Client):
                 self.agent_name = getattr(agent_info, "name", None)
                 self.agent_version = getattr(agent_info, "version", None)
             initialized = True
+        except NativeExecutableError as exc:
+            raise CopilotError(
+                "Copilot CLI is not approved; configure BT_NATIVE_EXECUTABLES "
+                "with an explicitly approved local executable."
+            ) from exc
         except asyncio.TimeoutError as exc:
             raise CopilotError("Copilot CLI initialization timed out") from exc
         except ValidationError as exc:
