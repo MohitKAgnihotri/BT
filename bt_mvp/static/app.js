@@ -1,6 +1,6 @@
 import {request, showError, connectEvents} from "./api.js";
 import {renderDocument, selectedAnchor} from "./document.js";
-import {renderDiscussion, configureDiscussion, updateTurn, resetTurns, node, button, agentControls} from "./discussion.js";
+import {renderDiscussion, configureDiscussion, updateTurn, node, button, agentControls} from "./discussion.js";
 import {showHistory, renderDiff} from "./history.js";
 
 let state = null;
@@ -50,6 +50,7 @@ function richWarning(coverage = [], fidelity = null, features = []) {
   for (const item of coverage) counts[item.classification] = (counts[item.classification] || 0) + 1;
   return "Rich read-only review: editing, applying suggestions and publishing are disabled. " +
     "Coverage describes the retrieved export, not the complete source page. " +
+    "Document canvas uses a light theme. Visible to people; image contents not reviewed by AI. " +
     "Media metadata is not media content. Fidelity: " +
     (fidelity === null ? "unknown" : fidelity ? "native conversion warnings" : "native reports no conversion loss") +
     ". Coverage entries: " + Object.entries(counts).map(([k, v]) => `${k}: ${v}`).join(", ") +
@@ -147,15 +148,18 @@ el("import-form").onsubmit = safely(async () => {
   if (sequence !== importSequence) return;
   const url = el("confluence-url").value.trim();
   const mode = el("review-mode").value;
+  const retrieveImages = mode === "rich" && el("retrieve-images").checked;
   el("confluence-url").disabled = true;
   el("review-mode").disabled = true;
+  el("retrieve-images").disabled = true;
   el("import-open").disabled = true;
   el("import-status").textContent = "Reading page and checking its source version...";
   try {
     const result = await request("/api/import/preview", {method: "POST",
-      body: JSON.stringify({url, mode})});
+      body: JSON.stringify({url, mode, retrieve_images: retrieveImages})});
     if (sequence !== importSequence || url !== el("confluence-url").value.trim() ||
-        mode !== el("review-mode").value) return;
+        mode !== el("review-mode").value ||
+        retrieveImages !== (mode === "rich" && el("retrieve-images").checked)) return;
     importPreview = result;
     el("import-title").textContent = importPreview.title;
     el("import-source").textContent = importPreview.source_url;
@@ -173,12 +177,18 @@ el("import-form").onsubmit = safely(async () => {
   } finally {
     el("confluence-url").disabled = false;
     el("review-mode").disabled = false;
+    el("retrieve-images").disabled = false;
     el("import-open").disabled = false;
     el("import-status").textContent = "";
   }
 });
 el("confluence-url").oninput = safely(invalidateImport);
-el("review-mode").onchange = safely(invalidateImport);
+el("review-mode").onchange = safely(async () => {
+  el("image-consent").hidden = el("review-mode").value !== "rich";
+  el("retrieve-images").checked = false;
+  await invalidateImport();
+});
+el("retrieve-images").onchange = safely(invalidateImport);
 el("import-cancel").onclick = safely(async () => {
   await invalidateImport();
   el("confluence-url").focus();
@@ -263,6 +273,9 @@ function closeComment() {
 function selectionChanged(event) {
   if (!state || !el("edit-pane").hidden) return;
   if (el("comment-popover").contains(event.target) || event.target === el("selection-comment")) return;
+  pendingAnchor = null;
+  pendingRange = null;
+  el("selection-comment").hidden = true;
   try {
     const selected = selectedAnchor(state);
     if (selected) {
@@ -411,7 +424,7 @@ el("token-form").querySelector("form").onsubmit = safely(async () => {
 async function boot() {
   await refresh();
   if (state.needs_import) return;
-  events = connectEvents(snapshot => {++refreshSequence; resetTurns(); state = snapshot; render();},
+  events = connectEvents(snapshot => {++refreshSequence; state = snapshot; render();},
     event => {
       updateTurn(event);
       if (event.type !== "agent_delta")

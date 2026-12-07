@@ -25,11 +25,17 @@ This increment introduces provider-neutral runtime ports and orchestration servi
 2. Resolve each resource descriptor without fetching content.
 3. Authorize workspace, exact scope, audience, target ACL and review isolation before source retrieval.
 4. Fetch content through ContextSource.
-5. Re-authorize immediately before delivery; discard fetched content on denial.
-6. Produce a schema-valid manifest containing digests and provenance, never raw source content.
+5. Re-authorize each item after retrieval; discard fetched content on denial.
+6. After all retrievals, re-describe and re-authorize every retained item with phase `before_snapshot_delivery`. Drop missing, foreign-workspace or denied references, then produce a schema-valid manifest containing digests and provenance, never raw source content. Record the latest authorization decision.
 7. Persist immutably and append allow/deny audit events.
 
 All API, timeline, search, count, notification, export, summary and agent-context read paths must call the same policy service; a route-specific visibility implementation is not acceptable.
+
+The final pass catches revocation of an earlier item during a later retrieval.
+An observed policy-version change fails assembly. These sequential checks are not
+an atomic authorization-and-persistence transaction: providers must define
+consistency guarantees, including changes during the final pass. A persisted
+manifest is provenance, not permanent permission to read its references later.
 
 ## M4-06 request path
 

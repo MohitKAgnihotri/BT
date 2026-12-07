@@ -176,17 +176,21 @@ this does not claim bit-identical builds or fully offline CI provisioning.
 
 New real `copilot` and `twg` launches require a local manifest selected by the
 non-secret `BT_NATIVE_EXECUTABLES` path. Missing/malformed approval, a missing or
-non-executable file, or changed bytes refuse before native execution/page-data
+non-executable file refuse before native execution/page-data
 dispatch. PATH alone is never approval. The valid empty
 [`examples/native-executables.json`](examples/native-executables.json) approves
 no tool; do not copy a real approval into the repository.
 
 An operator must first review each tool's source, distribution/license,
-version, payload and update behavior. Only then create a local manifest matching
+payload and update behavior, including trusting future upgrades at the approved
+path. Only then create a local manifest matching
 [`schemas/native-executables-v1.schema.json`](schemas/native-executables-v1.schema.json):
 `schema_version: 1`, `executables` with optional `copilot`/`twg` records containing
-an absolute `path`, lowercase SHA-256 `sha256`, nonempty `version`/`source`,
-`license_review: "approved"` and `approved: true`. Set its location explicitly:
+an absolute `path`, nonempty `source`, `license_review: "approved"` and
+`approved: true`. Optional `version` and lowercase SHA-256 `sha256` fields are
+historical metadata, not pins: ordinary upgrades and symlink-target replacements
+at an approved path do not require reapproval. Python dependency hash locks
+remain unchanged. Set the manifest location explicitly:
 
 ```bash
 export BT_NATIVE_EXECUTABLES=/path/to/operator-approved/native-executables.json
@@ -197,13 +201,14 @@ wrapper. Existing native login remains unchanged. Refusal messages identify
 approval remediation without exposing manifest contents. Do not mark an
 unknown/unreviewed tool approved merely to unblock a run.
 
-The check verifies launcher identity, **not** interpreter/package payload,
-child-process permissions, absence of self-update or OS isolation. Same-user
+The check approves the configured path, **not** exact executable bytes, versions,
+distribution integrity, interpreter/package payload, child-process permissions,
+absence of self-update or OS isolation. Same-user
 arbitrary execution remains trusted. Protocol support and local installation
 grant no data/network permission. Optional remote providers still need explicit
 authorization; local-only model inference is not required. Complete CLI
 eligibility and enforced no-network/child-process profiles remain unqualified
-follow-up work, not claims made by these digest checks.
+follow-up work, not claims made by these path checks.
 
 ### Run a review
 
@@ -270,17 +275,55 @@ Choose **Rich review (read-only)** to review a classic Confluence page using one
 immutable published HTML snapshot instead of Markdown. Supported tables, spans,
 lists, tasks and allowlisted migration `cxhtml` content are normalized into shared
 human/model evidence. Preview reports coverage and native fidelity (which can be
-unknown); media and opaque/unsupported features remain explicit limitations,
-not reviewed content. A separate read-only/coverage acknowledgment is required
-alongside Copilot consent. Changing the URL/mode or cancelling invalidates preview.
+unknown). New reviews use rich-v2: a scoped light document canvas, bounded
+colours/alignment/widths, table column groups and cell geometry, panels, expands,
+declared code languages, status labels and validated one/two/three-column layouts.
+Native storage-format task lists retain read-only state and body text. Supported static
+macro bodies are info, note, warning, tip, panel, expand, code and one unambiguous
+page-properties (`details`) rich-text body. Storage-format status badges retain
+their labels and allowlisted colour/style parameters without executing macros.
+Editor-only placeholders are excluded from published/rendered/model evidence;
+their original guidance remains in the immutable private source HTML.
+Dynamic/plugin results and unsupported presentation remain located coverage limitations.
+This is not an exact native Confluence renderer.
+Rich-v2 evidence losslessly shares repeated coverage reasons through
+`coverage_reason_table`; each item's `reason_ref` selects its full reason.
+Node identities, locations, classifications and content remain explicit, and
+the 512 KiB serialized model-evidence limit is unchanged.
+
+**Retrieve referenced images** is a separate, initially unchecked rich-only
+choice. Without it, preview never downloads images. Retrieval uses only the
+approved native Confluence client and unambiguous owning-page/file-ID matches,
+pinning attachment versions and verifying static PNG/JPEG/WebP bytes with Pillow.
+Limits are 20 references, 8 MiB each, 32 MiB total, 20 megapixels each and
+40 megapixels total; native operations time out after at most 120 seconds and
+image acquisition after 180 seconds overall. SVG, external images and embeds
+are not fetched; downloaded animations are rejected. Denied, ambiguous, changed or oversized images
+remain explicit unavailable evidence. Attachment identity is **current at import**,
+not proof that the image belonged to the historical page version.
+
+**Visible to people; image contents not reviewed by AI.** The text-only provider
+receives image metadata, alt/caption text and coverage, never image bytes.
+Verified images load through authenticated local blob URLs and offer a
+keyboard-accessible larger view. A separate read-only/coverage acknowledgment is
+required alongside Copilot consent. Changing URL/mode/image consent or cancelling
+invalidates the preview; an invalidated writer finishes before its staging
+directory is discarded.
 
 Rich reviews retain comments, exact quote anchors, discussion, decisions, textual
 suggestions and reports, but **Edit spec**, applying suggestions and **Publish**
 are disabled in both UI and server. Raw HTML/payloads stay only in the private
 store; restore validates its source, decoder and evidence identities without
-starting turns. Reports retain structured table relationships and coverage.
+starting turns or fetching images again. Rich-v2 uses private format-4 snapshots;
+verified content-addressed image files live beside the store at `<store>.assets`
+(0700 directory, 0600 files). Keep that directory with its JSON snapshot:
+Missing/tampered files or non-private directory/file modes refuse restore rather
+than silently fetching replacements or repairing permissions.
+Without a persistent store, assets belong to the server's temporary lifetime.
+Existing rich-v1/format-3 reviews keep their reader, digest and evidence without
+automatic migration. Reports retain table relationships, image metadata and coverage.
 Markdown remains the default and keeps its existing editing behavior. #65 remains
-open for qualified rich editing/round trips/publication, media resolution,
+open for qualified rich editing/round trips/publication, broader media resolution,
 additional payload representations and partial-document operations.
 An open review cannot be replaced by importing another link. Start a separate
 server/store for another review; existing command-line imports still work.
@@ -294,6 +337,9 @@ thread. Tagging or selecting another agent replaces that default; additional exp
 selections can notify multiple agents. New threads have no default recipient.
 Only selected agents respond; clear the selection to save a comment without an
 automatic reply. Unchecking a recipient overrides an `@mention` left in the text.
+An invalid or cleared source selection discards the previous pending comment
+action. Human-directed suggestions and failed suggestion fallbacks remain replies
+in the requesting thread.
 Initial reviews, **Start debate round**, spec reassessment and
 **Synthesize** remain explicit workspace-wide actions.
 **Agent collaboration** is a saved, explicitly opt-in setting, off in new and
@@ -312,13 +358,28 @@ and findings. Message Markdown uses the same safe local renderer as the spec;
 images never load externally, and code stays literal. Collapse/expand a thread
 without losing its reply draft, recipients or message type; its collapsed state
 survives live refreshes and filter changes in the current browser session.
+Live refreshes preserve focus on surviving discussion actions and draft controls,
+including textarea selection; a removed action falls back to its surviving thread
+toggle. Reconnect fetches use the same request sequencing as other refreshes, so
+an older response cannot overwrite a newer snapshot.
 The sidebar follows document position; click a
-quote/section header to scroll to and highlight it. Open, Resolved, Outdated and Needs-you
+quote/section header to scroll to and highlight it. Quote navigation uses the
+validated codepoint range, including repeated text/emoji, opens enclosing expands
+and scrolls wide tables locally. The highlight and associated thread remain
+active until replaced or dismissed with Escape; obsolete anchors never attach
+to another matching string. Open, Resolved, Outdated and Needs-you
 filters retain all history. Changed/deleted sections mark old anchors outdated.
+Markdown section identities are unique across edits and moves. An unchanged
+section's exact digest/range anchor remains navigable after an unrelated section
+changes; rich anchors remain bound to their imported version. Section prompts
+and suggestion diffs use normalized document offsets, including CRLF imports.
 **Resolve thread** sits beside **Reply**, with **Reopen thread** available in the
 Resolved filter; the actions also remain at the top of each thread.
 Explicitly answer questions, and accept/reject each section suggestion using its
-before/after diff. Typing appears in the thread being answered. **Page history** compares any
+before/after diff. Reports retain suggestion rejection even for non-executable
+rich proposals. Typing appears in the thread being answered. Active-turn
+identities are included in browser snapshots so reconnect/reload restores typing;
+they are not persisted or restarted after a server restart. **Page history** compares any
 two saved versions. **Your name** assigns a browser-local participant ID; names and reactions
 are display aids, not authenticated accounts or approval votes.
 

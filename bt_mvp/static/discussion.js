@@ -1,5 +1,5 @@
 import {request, showError} from "./api.js";
-import {focusAnchor} from "./document.js";
+import {focusAnchor, activeThread} from "./document.js";
 import {renderDiff} from "./history.js";
 
 const turns = new Map();
@@ -15,9 +15,10 @@ export function node(tag, text, className = "") {
   el.className = className;
   return el;
 }
-export function button(text, action) {
+export function button(text, action, focusKey) {
   const el = node("button", text);
   el.type = "button";
+  if (focusKey) el.dataset.focusKey = focusKey;
   el.onclick = async () => {
     el.disabled = true;
     try { await action(); await refresh(); } catch (error) { showError(error.message); }
@@ -200,7 +201,11 @@ function renderTyping() {
     if (target) target.append(node("div", `${turn.participant} is typing...`, "typing"));
   }
 }
-export function resetTurns() { turns.clear(); renderTyping(); }
+export function resetTurns(activeTurns = []) {
+  turns.clear();
+  for (const turn of activeTurns) turns.set(turn.turn, turn);
+  renderTyping();
+}
 export function updateTurn(event) {
   if (event.type === "agent_turn_started") turns.set(event.turn, event);
   if (["agent_turn_completed", "agent_turn_failed", "agent_turn_cancelled"].includes(event.type))
@@ -208,6 +213,7 @@ export function updateTurn(event) {
   renderTyping();
 }
 export function renderDiscussion(state, filters) {
+  resetTurns(state.active_turns);
   const people = document.getElementById("participants");
   people.replaceChildren();
   for (const p of state.participants) {
@@ -232,8 +238,10 @@ export function renderDiscussion(state, filters) {
   }
   const container = document.getElementById("threads");
   const active = document.activeElement;
-  const focused = container.contains(active) && active.dataset.draftField ?
-    {name: active.dataset.draftField, start: active.selectionStart, end: active.selectionEnd,
+  const field = active.dataset.draftField ? "draftField" : "focusKey";
+  const focused = container.contains(active) && active.dataset[field] ?
+    {field, name: active.dataset[field], thread: active.closest(".thread").dataset.thread,
+      start: active.selectionStart, end: active.selectionEnd,
       direction: active.selectionDirection, scroll: active.scrollTop} : null;
   container.replaceChildren();
   if (!state.threads.some(predicates[filters.active]))
@@ -242,6 +250,7 @@ export function renderDiscussion(state, filters) {
   for (const thread of state.threads.filter(predicates[filters.active])) {
     const card = node("section", undefined, "thread" + (thread.outdated ? " outdated" : ""));
     card.dataset.thread = thread.id;
+    card.classList.toggle("source-active", activeThread() === thread.id);
     const section = state.document.sections.find(s => s.id === thread.anchor?.section_id);
     const label = thread.anchor?.quote || section?.heading || thread.section || "General";
     const messages = state.messages.filter(m => m.thread_id === thread.id);
@@ -251,8 +260,8 @@ export function renderDiscussion(state, filters) {
     const heading = node("div", undefined, "thread-head");
     const anchorButton = button(label, () => {
       if (thread.outdated) showError(`Outdated anchor from spec v${thread.anchor?.version || "unknown"}: ${label}`);
-      else if (thread.anchor) focusAnchor(thread.anchor);
-    });
+      else if (thread.anchor) focusAnchor(thread.anchor, thread.id);
+    }, `${thread.id}-anchor`);
     anchorButton.classList.add("anchor-button");
     const content = node("div", undefined, "thread-content");
     content.id = `thread-content-${thread.id}`;
@@ -277,7 +286,7 @@ export function renderDiscussion(state, filters) {
     heading.append(toggle, anchorButton);
     card.append(heading, node("span", section?.heading || thread.section || "General", "section-badge"),
       node("span", `${thread.status}${thread.outdated ? " · outdated" : ""}`, "status"),
-      button(resolved ? "Reopen" : "Resolve", changeStatus), content);
+      button(resolved ? "Reopen" : "Resolve", changeStatus, `${thread.id}-status`), content);
     for (const m of messages) {
       const person = state.participants.find(p => p.id === m.author);
       const message = node("div", undefined,
@@ -301,7 +310,7 @@ export function renderDiscussion(state, filters) {
       for (const [reaction, label] of [["agree", "👍 Agree"], ["disagree", "👎 Disagree"]]) {
         const count = Object.values(m.reactions || {}).filter(r => r === reaction).length;
         const b = button(`${label} (${count})`, () => post(
-          `/api/messages/${m.id}/reaction`, {reaction}));
+          `/api/messages/${m.id}/reaction`, {reaction}), `${m.id}-${reaction}`);
         b.setAttribute("aria-pressed", String(m.reactions?.[actor()] === reaction));
         reactions.append(b);
       }
@@ -312,17 +321,18 @@ export function renderDiscussion(state, filters) {
           for (const [action, label] of [["apply", "Accept suggestion"], ["reject", "Reject suggestion"]])
             if (action !== "apply" || state.capabilities?.apply_suggestions !== false)
             message.append(button(label, () => post(`/api/messages/${m.id}/edit/${action}`,
-              {expected_version: state.spec.version})));
+              {expected_version: state.spec.version}), `${m.id}-${action}`));
         } else message.append(node("p", `Suggestion ${m.edit_status}`, "status"));
       } else if (state.document?.kind === "rich" && m.kind === "proposal") {
         message.append(node("p", "Textual suggestion only; rich source is read-only.", "status"));
         if (m.edit_status === "pending")
           message.append(button("Reject suggestion", () => post(`/api/messages/${m.id}/edit/reject`,
-            {expected_version: state.spec.version})));
+            {expected_version: state.spec.version}), `${m.id}-reject`));
         else message.append(node("p", `Suggestion ${m.edit_status}`, "status"));
       } else if (m.edit) message.append(node("p", "Legacy whole-spec proposal: request a section suggestion.", "status"));
       if (m.kind === "question" && !m.answered && m.addressed_to.includes("human"))
-        message.append(button("Mark answered", () => post(`/api/messages/${m.id}/answer`, {})));
+        message.append(button("Mark answered", () => post(`/api/messages/${m.id}/answer`, {}),
+          `${m.id}-answer`));
       content.append(message);
     }
     const form = node("form");
@@ -340,9 +350,11 @@ export function renderDiscussion(state, filters) {
     const controls = agentControls(state, input, draft, () => drafts.set(thread.id, draft));
     input.setAttribute("aria-label", `Reply to ${label}`);
     const submit = node("button", "Reply");
+    submit.dataset.focusKey = `${thread.id}-reply`;
     submit.disabled = posting.has(thread.id);
     const actions = node("div", undefined, "toolbar");
-    actions.append(submit, button(resolved ? "Reopen thread" : "Resolve thread", changeStatus));
+    actions.append(submit, button(resolved ? "Reopen thread" : "Resolve thread", changeStatus,
+      `${thread.id}-footer-status`));
     form.append(input, controls, actions);
     form.onsubmit = async event => {
       event.preventDefault();
@@ -371,7 +383,9 @@ export function renderDiscussion(state, filters) {
     container.append(card);
   }
   if (focused) {
-    const input = container.querySelector(`[data-draft-field="${focused.name}"]`);
+    const attribute = focused.field === "draftField" ? "data-draft-field" : "data-focus-key";
+    const input = container.querySelector(`[${attribute}="${CSS.escape(focused.name)}"]`) ||
+      container.querySelector(`[data-thread="${CSS.escape(focused.thread)}"] .thread-toggle`);
     if (input) {
       input.focus({preventScroll: true});
       if (input.tagName === "TEXTAREA") {

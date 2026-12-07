@@ -38,7 +38,61 @@ aside { padding: 16px; }
 .card-head h2 { font-size: 12px; margin: 0; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
 article { line-height: 1.65; overflow-wrap: anywhere; }
 .spec-section { scroll-margin-top: 120px; overflow-x: auto; }
+.rich-v2 { color-scheme: light; color: #172b4d; background: #fff; padding: 20px;
+  font: 16px/1.65 Arial, sans-serif; --border: #dfe1e6; --surface-2: #f4f5f7; --accent: #0052cc; }
+.rich-v2 h1, .rich-v2 h2, .rich-v2 h3 { line-height: 1.25; margin: 24px 0 12px; }
+.rich-v2 h1 { font-size: 28px; } .rich-v2 h2 { font-size: 24px; }
+.rich-v2 h3 { font-size: 20px; } .rich-v2 p { margin: 12px 0; }
+.rich-v2 pre { white-space: pre; overflow-x: auto; overflow-wrap: normal; }
+.rich-v2 pre code { padding: 0; background: transparent; }
+.rich-v2 th { background: #f4f5f7; text-align: left; font-weight: 600; }
+.rich-v2 .rich-table-default { width: auto; }
+.rich-v2 .rich-table-center { margin-inline: auto; }
+.rich-v2 .rich-table-align-start { margin-inline: 0 auto; }
+.rich-v2 .rich-table-align-end { margin-inline: auto 0; }
+.rich-v2 .rich-table-wide { width: 960px; }
+.rich-v2 .rich-table-full-width { width: 100%; }
+.rich-v2 td, .rich-v2 th { padding: 8px; min-width: 48px; vertical-align: top; }
+.rich-v2 details { margin: 12px 0; padding: 8px; border: 1px solid #dfe1e6; }
+.rich-v2 summary { cursor: pointer; font-weight: 600; }
+.rich-v2 [class*="rich-panel-"] { border: 1px solid #b3d4ff; border-radius: 4px; padding: 12px 16px; margin: 12px 0; background: #deebff; }
+.rich-v2 .rich-panel-note { background: #eae6ff; border-color: #c0b6f2; }
+.rich-v2 .rich-panel-warning { background: #fffae6; border-color: #ffe380; }
+.rich-v2 .rich-panel-tip, .rich-v2 .rich-panel-success { background: #e3fcef; border-color: #abf5d1; }
+.rich-v2 .rich-panel-error { background: #ffebe6; border-color: #ffbdad; }
+.rich-v2 .rich-panel-panel, .rich-v2 .rich-panel-custom { background: #f4f5f7; border-color: #dfe1e6; }
+.rich-v2 .rich-columns { display: grid; gap: 24px; align-items: start; }
+.rich-v2 .rich-columns > * { min-width: 0; overflow-x: auto; }
+.rich-v2 .rich-column-rule > * + * { border-left: 1px solid #dfe1e6; padding-left: 16px; }
+.rich-v2 [class*="rich-status-"] { border-radius: 3px; padding: 2px 6px; background: #dfe1e6; color: #172b4d; }
+.rich-v2 .rich-status-green { background: #abf5d1; color: #006644; }
+.rich-v2 .rich-status-red { background: #ffbdad; color: #bf2600; }
+.rich-v2 .rich-status-blue { background: #b3d4ff; color: #0747a6; }
+.rich-v2 .rich-status-yellow { background: #ffe380; color: #533f04; }
+.rich-v2 .rich-status-purple { background: #c0b6f2; color: #403294; }
+.rich-v2 .rich-status-bold { font-weight: 700; }
+.rich-v2 .rich-image { max-width: 100%; margin: 12px 0; }
+.rich-v2 .rich-image-center { margin-left: auto; margin-right: auto; }
+.rich-v2 .rich-image-align-start { margin-left: 0; margin-right: auto; }
+.rich-v2 .rich-image-align-end { margin-left: auto; margin-right: 0; }
+.rich-v2 span.rich-image { display: inline-block; vertical-align: middle; }
+.rich-v2 .rich-image img { display: block; max-width: 100%; height: auto; object-fit: contain; }
+.rich-v2 .rich-image > span { font-size: 12px; color: #44546f; }
+.rich-v2 .rich-image[data-image-error] { border: 2px solid #bf2600; padding: 8px; }
+.rich-v2 .rich-image[data-image-error]::after { content: "Image unavailable"; color: #bf2600; }
+@media (max-width: 600px) {
+  .rich-v2 { padding: 12px; }
+  .rich-v2 .rich-columns { display: block; }
+}
 .anchor-highlight { background: var(--highlight); outline: 2px solid #b58b06; border-radius: 4px; }
+::highlight(bt-source) { background: #ffe380; color: #172b4d; text-decoration: underline #974f0c; }
+.source-range-overlay { position: fixed; z-index: 2; pointer-events: none;
+  background: #ffcf3366; outline: 1px solid #974f0c; }
+.thread.source-active { outline: 3px solid var(--focus); }
+#image-view { max-width: 95vw; max-height: 95vh; overflow: auto; background: #fff; color: #172b4d; }
+#image-view img { display: block; max-width: 100%; height: auto; }
+#image-view::backdrop { background: #091e42aa; }
+.rich-v2 img[role="button"] { cursor: zoom-in; }
 mark { background: var(--highlight); color: inherit; }
 pre { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--surface-2); padding: 10px; border-radius: 6px; }
 code { background: var(--surface-2); border-radius: 4px; padding: 1px 4px; }

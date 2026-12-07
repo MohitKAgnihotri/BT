@@ -31,8 +31,6 @@
       "additionalProperties": false,
       "required": [
         "path",
-        "sha256",
-        "version",
         "source",
         "license_review",
         "approved"
@@ -45,11 +43,13 @@
         },
         "sha256": {
           "type": "string",
-          "pattern": "^[0-9a-f]{64}$"
+          "pattern": "^[0-9a-f]{64}$",
+          "description": "Optional historical metadata; not checked against the installed executable."
         },
         "version": {
           "type": "string",
-          "minLength": 1
+          "minLength": 1,
+          "description": "Optional historical metadata; executable versions are not pinned."
         },
         "source": {
           "type": "string",

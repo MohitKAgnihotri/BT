@@ -20,6 +20,18 @@ class DocumentTests(unittest.TestCase):
         new = parse_document("# A\nsame\n", 2, old)
         self.assertNotIn(new.sections[0].id, [s.id for s in old.sections])
 
+    def test_moved_original_and_changed_path_cannot_share_section_identity(self):
+        old = parse_document("# Parent\n\n## Child\nOriginal.\n\n# Other\n\n", 1)
+        original = old.sections[1]
+        new = parse_document(
+            "# Parent\n\n## Child\nChanged.\n\n# Other\n\n## Child\nOriginal.\n\n", 2, old)
+        self.assertEqual(len(new.sections), len({s.id for s in new.sections}))
+        self.assertEqual(original.id, new.sections[3].id)
+        self.assertNotEqual(original.id, new.sections[1].id)
+        anchor = validate_anchor(new, {"section_id": original.id,
+                                      "section_digest": original.digest})
+        self.assertEqual("current", anchor_state(anchor, new))
+
     def test_preamble_and_fenced_headings(self):
         doc = parse_document("intro\n\n# A\n```\n# Fake\n```\n", 1)
         self.assertEqual(["Preamble", "A"], [s.heading for s in doc.sections])

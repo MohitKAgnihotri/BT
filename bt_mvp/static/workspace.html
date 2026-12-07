@@ -45,6 +45,10 @@
         <option value="markdown">Markdown</option>
         <option value="rich">Rich review (read-only)</option>
       </select>
+      <label id="image-consent" hidden><input id="retrieve-images" type="checkbox">
+        Retrieve referenced images through Confluence (up to 20 images, 8 MiB each).
+        Visible to people; image contents not reviewed by AI.
+      </label>
       <button id="import-open" class="primary">Open review</button>
     </form>
     <p id="import-status" class="status" role="status"></p>

@@ -15,6 +15,147 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class WorkspaceBrowserTests(unittest.TestCase):
+    def open_fidelity(self):
+        page = self.page
+        page.get_by_label("Confluence page URL", exact=True).fill(
+            "https://example.atlassian.net/wiki/spaces/ENG/pages/12345/Fidelity")
+        page.get_by_label("Review mode", exact=True).select_option("rich")
+        page.locator("#retrieve-images").check()
+        page.get_by_role("button", name="Open review", exact=True).click()
+        expect(page.locator("#import-preview")).to_be_visible()
+        page.locator("#allow-copilot").check()
+        page.locator("#accept-rich-review").check()
+        page.get_by_role("button", name="Start review", exact=True).click()
+        page.locator("#document .rich-columns").wait_for()
+        page.wait_for_function(
+            "() => [...document.querySelectorAll('#document img')].every(i => i.complete && i.naturalWidth)")
+        return page.request.get(self.url + "api/state").json()
+
+    def test_import_fidelity_table_focus_overlay_and_invalid_anchor_do_not_change_source(self):
+        state = self.open_fidelity()
+        page = self.page
+        section = next(s for s in state["document"]["sections"] if "Wide" * 30 in s["text"])
+        start = section["text"].index("Wide" * 30) + 29 * 4
+        anchor = {"version": 1, "section_id": section["id"], "section_digest": section["digest"],
+                  "quote": "Wide", "start": start, "end": start + 4}
+        before = page.locator("#document").text_content()
+        page.set_viewport_size({"width": 390, "height": 650})
+        page.evaluate("""async anchor => {
+          window.Highlight = undefined;
+          const {focusAnchor} = await import('/static/document.js'); focusAnchor(anchor);
+        }""", anchor)
+        expect(page.locator(".source-range-overlay").first).to_be_visible()
+        self.assertGreater(page.locator(f'[data-section="{section["id"]}"]').evaluate(
+            "el => el.scrollLeft"), 0)
+        self.assertEqual(before, page.locator("#document").text_content())
+        anchor["quote"] = "not the same"
+        self.assertFalse(page.evaluate("""async anchor =>
+          (await import('/static/document.js')).focusAnchor(anchor)""", anchor))
+        expect(page.locator("#error")).to_contain_text("invalid source quote")
+        self.assertEqual(0, page.locator(".source-range-overlay").count())
+
+    def test_import_fidelity_table_layout_values_have_visible_effect(self):
+        self.open_fidelity()
+        page = self.page
+        centered = page.locator(".rich-table-center")
+        center = centered.evaluate("""el => {
+          const box = el.getBoundingClientRect(), parent = el.parentElement.getBoundingClientRect();
+          return Math.abs((box.left + box.right) / 2 - (parent.left + parent.right) / 2);
+        }""")
+        self.assertLess(center, 2)
+        self.assertGreater(page.locator(".rich-table-wide").evaluate("el => el.offsetWidth"), 900)
+        full = page.locator(".rich-table-full-width").evaluate(
+            "el => el.offsetWidth / (el.parentElement.clientWidth - 40)")
+        self.assertGreater(full, 0.95)
+
+    def test_import_fidelity_blob_urls_are_owned_and_released_without_external_requests(self):
+        requests = []
+        self.page.on("request", lambda request: requests.append(request.url))
+        self.page.evaluate("""() => {
+          const revoke = URL.revokeObjectURL;
+          window.revoked = [];
+          URL.revokeObjectURL = url => { window.revoked.push(url); revoke.call(URL, url); };
+        }""")
+        self.open_fidelity()
+        urls = self.page.locator("#document img").evaluate_all("els => els.map(el => el.src)")
+        self.assertTrue(all(url.startswith("blob:" + self.url.rstrip("/")) for url in urls))
+        self.page.evaluate("() => dispatchEvent(new Event('pagehide'))")
+        self.assertEqual(set(urls), set(self.page.evaluate("window.revoked")))
+        self.assertTrue(all(url.startswith(self.url) or url.startswith("blob:" + self.url.rstrip("/"))
+                            for url in requests), requests)
+
+    def focus_quote(self, state, quote, start):
+        section = next(s for s in state["document"]["sections"] if s["heading"] == "Fidelity")
+        anchor = {"version": 1, "section_id": section["id"], "section_digest": section["digest"],
+                  "quote": quote, "start": start, "end": start + len(quote)}
+        self.page.evaluate("""async anchor => {
+          const {focusAnchor} = await import('/static/document.js'); focusAnchor(anchor);
+        }""", anchor)
+        return anchor
+
+    def test_import_fidelity_repeated_unicode_quote_focus_is_exact_after_image_load(self):
+        state = self.open_fidelity()
+        section = next(s for s in state["document"]["sections"] if s["heading"] == "Fidelity")
+        literal = "Fidelity😀 A quoted phrase / A quoted phrase 😀."
+        self.assertTrue(section["text"].startswith(literal))
+        quote = "quoted phrase 😀"
+        start = literal.index(quote)
+        self.focus_quote(state, quote, start)
+        actual = self.page.evaluate("""() => {
+          const range = [...CSS.highlights.get('bt-source')][0];
+          const section = range.startContainer.parentElement.closest('.spec-section');
+          const prefix = range.cloneRange(); prefix.selectNodeContents(section);
+          prefix.setEnd(range.startContainer, range.startOffset);
+          return {text: range.toString(), start: Array.from(prefix.toString()).length};
+        }""")
+        self.assertEqual({"text": quote, "start": start}, actual)
+        before = self.page.locator("#document").text_content()
+        self.page.set_viewport_size({"width": 390, "height": 650})
+        self.page.emulate_media(color_scheme="dark")
+        self.assertEqual("rgb(255, 255, 255)", self.page.locator(".rich-v2").first.evaluate(
+            "el => getComputedStyle(el).backgroundColor"))
+        self.assertLessEqual(self.page.evaluate("document.documentElement.scrollWidth"), 390)
+        self.assertEqual(before, self.page.locator("#document").text_content())
+        self.assertEqual(quote, self.page.evaluate(
+            "() => [...CSS.highlights.get('bt-source')][0].toString()"))
+
+    def test_import_fidelity_focus_opens_nested_expand_without_changing_text(self):
+        state = self.open_fidelity()
+        section = next(s for s in state["document"]["sections"] if s["heading"] == "Fidelity")
+        self.page.locator("#document details").evaluate_all("els => els.forEach(el => el.open = false)")
+        before = self.page.locator("#document").text_content()
+        self.focus_quote(state, "Deep quoted phrase", section["text"].index("Deep quoted phrase"))
+        self.assertTrue(self.page.locator("#document details").evaluate_all("els => els.every(el => el.open)"))
+        self.assertEqual(before, self.page.locator("#document").text_content())
+        self.page.keyboard.press("Escape")
+        self.assertFalse(self.page.evaluate("() => CSS.highlights.has('bt-source')"))
+
+    def test_import_fidelity_inline_media_keeps_paragraph_text_order_and_zoom_is_accessible(self):
+        state = self.open_fidelity()
+        page = self.page
+        paragraph = page.locator("#document p").filter(has_text="Before ")
+        expected = ("Before Image: inline diagram; browser-image. "
+                    "Visible to people; image contents not reviewed by AI. after.")
+        self.assertEqual(expected, paragraph.text_content())
+        self.assertEqual(1, paragraph.count())
+        self.assertEqual(0, paragraph.locator("figure").count())
+        centered_image = page.locator("#document figure.rich-image").filter(has_text="Block diagram")
+        self.assertLess(centered_image.evaluate("""el => {
+          const box = el.getBoundingClientRect(), parent = el.parentElement.getBoundingClientRect();
+          return Math.abs((box.left + box.right) / 2 - (parent.left + parent.right) / 2);
+        }"""), 2)
+        image = paragraph.locator("img")
+        image.focus()
+        page.keyboard.press("Enter")
+        expect(page.get_by_role("dialog")).to_be_visible()
+        expect(page.get_by_role("dialog")).to_contain_text("image contents not reviewed by AI")
+        page.keyboard.press("Escape")
+        expect(page.get_by_role("dialog")).not_to_be_visible()
+        expect(image).to_be_focused()
+        for section in state["document"]["rendered"]:
+            self.assertEqual(section["text"],
+                             page.locator(f'[data-section="{section["section_id"]}"]').text_content())
+
     @classmethod
     def setUpClass(cls):
         cls.playwright = sync_playwright().start()
@@ -51,6 +192,9 @@ class WorkspaceBrowserTests(unittest.TestCase):
         self.context = self.browser.new_context()
         self.addCleanup(self.context.close)
         self.page = self.context.new_page()
+        self.browser_errors = []
+        self.page.on("pageerror", lambda error: self.browser_errors.append(str(error)))
+        self.addCleanup(lambda: self.assertEqual([], self.browser_errors))
         self.dialogs = []
         self.page.on("dialog", lambda dialog: (self.dialogs.append(dialog.type), dialog.dismiss()))
         self.page.goto(self.url)
@@ -345,6 +489,93 @@ class WorkspaceBrowserTests(unittest.TestCase):
         self.select_quote()
         self.page.get_by_role("button", name="Comment on selection").click()
 
+    def test_unchanged_section_anchor_survives_another_section_edit(self):
+        page = self.page
+        self.open_comment()
+        page.locator("#comment-body").fill("Stable anchor")
+        page.get_by_role("button", name="Post comment", exact=True).click()
+        thread = page.locator(".thread").filter(has_text="Stable anchor").first
+        thread.wait_for()
+        page.get_by_role("button", name="Edit spec", exact=True).click()
+        editor = page.locator("#spec-editor")
+        editor.fill(editor.input_value().replace("Own it.", "Ownership updated."))
+        page.get_by_role("button", name="Save version", exact=True).click()
+        page.locator("#document").filter(has_text="Ownership updated.").wait_for()
+        thread.locator(".anchor-button").click()
+        self.assertEqual("hi", page.evaluate(
+            "() => CSS.highlights.get('bt-source')?.values().next().value?.toString()"))
+
+    def test_invalid_selection_discards_previous_comment_action(self):
+        self.select_quote()
+        expect(self.page.locator("#selection-comment")).to_be_visible()
+        self.page.evaluate("""() => {
+          const paragraphs = document.querySelectorAll('#document .spec-section p');
+          const range = document.createRange();
+          range.setStart(paragraphs[0].firstChild, 0);
+          range.setEnd(paragraphs[1].firstChild, 2);
+          getSelection().removeAllRanges(); getSelection().addRange(range);
+          document.dispatchEvent(new Event('mouseup'));
+        }""")
+        expect(self.page.locator("#error")).to_contain_text("within one section")
+        expect(self.page.locator("#selection-comment")).to_be_hidden()
+
+    def test_discussion_action_focus_survives_state_refresh(self):
+        page = self.page
+        self.open_comment()
+        page.locator("#comment-body").fill("Focused reaction")
+        page.get_by_role("button", name="Post comment", exact=True).click()
+        reaction = page.locator(".message").filter(has_text="Focused reaction").get_by_role(
+            "button", name=re.compile(r"^👍 Agree"))
+        reaction.wait_for()
+        reaction.focus()
+        page.request.post(self.url + "api/participants", data={"display_name": "Focus refresh"},
+                          headers={"x-bt-workspace": "1"})
+        page.locator("#participants").filter(has_text="Focus refresh").wait_for()
+        expect(reaction).to_be_focused()
+
+    def test_delayed_reconnect_fetch_cannot_replace_newer_snapshot(self):
+        page = self.page
+        page.add_init_script("""window.EventSource = class {
+          constructor() { window.testEvents = this; }
+          close() {}
+        };""")
+        page.reload()
+        page.wait_for_function("() => window.testEvents?.onerror")
+        state = page.request.get(self.url + "api/state").json()
+        page.evaluate("""state => {
+          const original = window.fetch;
+          window.fetch = (url, options) => url === '/api/state' ?
+            new Promise(resolve => { window.finishOldState = () =>
+              resolve(new Response(JSON.stringify({...state, title: 'Old snapshot'}))); }) :
+            original(url, options);
+          window.testEvents.onerror();
+          window.testEvents.onmessage({data: JSON.stringify({
+            type: 'snapshot', state: {...state, title: 'New snapshot'}
+          })});
+        }""", state)
+        page.evaluate("""async () => {
+          window.finishOldState();
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        }""")
+        expect(page.locator("#title")).to_have_text("New snapshot")
+
+    def test_active_turn_snapshot_restores_typing_after_reload(self):
+        page = self.page
+        state = page.request.get(self.url + "api/state").json()
+        state["active_turns"] = [{"turn": "in-flight", "participant": "risk-reviewer",
+                                 "thread_id": None}]
+        page.route("**/api/state", lambda route: route.fulfill(json=state))
+        page.add_init_script("""window.EventSource = class {
+          constructor() { window.testEvents = this; }
+          close() {}
+        };""")
+        page.reload()
+        expect(page.locator("#review-activity .typing")).to_contain_text("risk-reviewer")
+        page.evaluate("""state => window.testEvents.onmessage({
+          data: JSON.stringify({type: 'snapshot', state})
+        })""", state)
+        expect(page.locator("#review-activity .typing")).to_have_count(1)
+
     def test_comment_composer_floats_at_selection_without_scrolling_to_page_bottom(self):
         page = self.page
         # Leave room below the quote; short-window clamping has separate coverage.
@@ -505,7 +736,9 @@ class WorkspaceBrowserTests(unittest.TestCase):
         thread = self.page.locator(".thread").filter(has_text="Explain this text").first
         thread.wait_for()
         thread.locator(".anchor-button").click()
-        self.assertTrue(self.page.locator(".anchor-highlight").count())
+        self.assertEqual("hi", self.page.evaluate(
+            "() => [...CSS.highlights.get('bt-source')][0].toString()"))
+        expect(thread).to_have_class(re.compile(r"\bsource-active\b"))
         self.assertNotEqual("@risk-reviewer Explain this text",
                             thread.locator(".anchor-button").inner_text())
 

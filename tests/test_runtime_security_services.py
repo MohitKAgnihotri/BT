@@ -87,8 +87,27 @@ class RuntimeSecurityServiceTests(unittest.TestCase):
     def test_context_authorizes_before_fetch_and_before_delivery(self):
         snapshot = self.context_service().assemble("valid", ["doc-1"], "ws-1", "snap-1")
         self.assertEqual(["doc-1"], self.source.calls)
-        self.assertEqual([("doc-1", "before_retrieval"), ("doc-1", "before_delivery")], self.policy.calls)
+        self.assertEqual([("doc-1", "before_retrieval"), ("doc-1", "before_delivery"),
+                          ("doc-1", "before_snapshot_delivery")], self.policy.calls)
         self.assertEqual(64, len(snapshot["digest"]))
+
+    def test_final_snapshot_drops_earlier_item_revoked_during_later_retrieval(self):
+        second = ResourceDescriptor("doc-2", "ws-1", "task-1", "v1", "internal", "trusted")
+        resources = {"doc-1": self.resource, "doc-2": second}
+        class Catalog:
+            def describe(inner, reference):
+                return resources.get(reference)
+        class RevokingSource(FakeSource):
+            def read(inner, resource):
+                if resource.reference == "doc-2":
+                    self.policy.allowed = False
+                return super().read(resource)
+        snapshots = FakeSnapshots()
+        service = ContextService(FakeIdentity(), self.policy, Catalog(), RevokingSource(),
+                                 snapshots, self.audit)
+        snapshot = service.assemble("valid", ["doc-1", "doc-2"], "ws-1", "snap-revoked")
+        self.assertEqual([], snapshot["items"])
+        self.assertEqual([], snapshots.items["snap-revoked"]["items"])
 
     def test_context_denial_before_retrieval_does_not_fetch(self):
         self.policy.denied_phase = "before_retrieval"

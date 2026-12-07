@@ -42,6 +42,74 @@ class CollaborationContractTests(unittest.TestCase):
                 "target_ref": ref("artifact", "a1"), "target_version": "1.0",
                 "locator": locator, "anchor_status": "anchored"}
 
+    def released_review(self):
+        artifact = {**ref("artifact", "a1"), "version": "1.0"}
+        session = {**base("review_session", "s1"), "scope_ref": ref("task", "task1"),
+                   "reviewer_principal_ids": ["r1", "r2"], "artifact_refs": [artifact],
+                   "release_policy": "all_submitted", "status": "released",
+                   "release_ref": ref("review_release", "rr")}
+        submissions = [
+            {**base("review_submission", f"rs{i}"), "session_ref": ref("review_session", "s1"),
+             "reviewer_principal_id": reviewer, "artifact_snapshot_refs": [copy.deepcopy(artifact)],
+             "finding_refs": [], "submitted_at": "2026-12-04T10:00:00Z"}
+            for i, reviewer in enumerate(("r1", "r2"), 1)]
+        grant = {**base("authority_grant", "rg"), "subject_principal_id": "chair",
+                 "capability": "review.release", "scope_ref": ref("review_session", "s1"),
+                 "granted_by": "owner", "status": "active"}
+        release = {**base("review_release", "rr"), "session_ref": ref("review_session", "s1"),
+                   "released_by": actor("chair"), "reason": "All first passes received",
+                   "authority_grant_ref": ref("authority_grant", "rg")}
+        return {"ReviewSession": [session], "ReviewSubmission": submissions,
+                "AuthorityGrant": [grant], "ReviewRelease": [release]}
+
+    def test_completed_release_graph_accepts_post_transition_state(self):
+        records = self.released_review()
+        for kind, items in records.items():
+            for item in items:
+                self.assertEqual([], validate_record(kind, item))
+        self.assertEqual([], validate_collaboration_graph(records))
+
+    def test_feedback_disposition_and_resolution_accept_exact_feedback_grants(self):
+        feedback = {**self.feedback("resolved"), "disposition": "accepted",
+                    "disposition_actor": actor(), "disposition_grant_ref": ref("authority_grant", "fdg")}
+        resolution = {**base("resolution", "r1"), "feedback_ref": ref("feedback", "f1"),
+                      "status": "accepted", "resolver": actor(), "rationale": "Verified",
+                      "evidence_refs": [ref("artifact", "proof")],
+                      "authority_grant_ref": ref("authority_grant", "frg")}
+        grants = [
+            {**base("authority_grant", local), "subject_principal_id": "alice",
+             "capability": capability, "scope_ref": ref("feedback", "f1"),
+             "granted_by": "owner", "status": "active"}
+            for local, capability in (("fdg", "feedback.disposition"), ("frg", "feedback.resolve"))]
+        self.assertEqual([], validate_collaboration_graph({
+            "ConversationThread": [self.thread], "Comment": [self.comment],
+            "Feedback": [feedback], "Resolution": [resolution], "AuthorityGrant": grants}))
+
+    def test_review_release_requires_human_in_schema_and_graph(self):
+        records = self.released_review()
+        release = records["ReviewRelease"][0]
+        release["released_by"] = {**actor("chair", "agent"),
+                                  "participant_binding_ref": ref("participant_binding", "binding"),
+                                  "invocation_ref": ref("invocation", "inv")}
+        with self.subTest(check="schema"):
+            self.assertTrue(validate_record("ReviewRelease", release))
+        with self.subTest(check="graph"):
+            self.assertTrue(any("human" in e for e in validate_collaboration_graph(records)))
+
+    def test_review_submission_must_match_session_snapshot_version(self):
+        records = self.released_review()
+        records["ReviewSubmission"][0]["artifact_snapshot_refs"][0]["version"] = "2.0"
+        self.assertTrue(any("snapshot" in e for e in validate_collaboration_graph(records)))
+
+    def test_review_snapshot_references_require_exact_versions(self):
+        for kind, field in (("ReviewSession", "artifact_refs"),
+                            ("ReviewSubmission", "artifact_snapshot_refs")):
+            with self.subTest(kind=kind):
+                records = self.released_review()
+                record = records[kind][0]
+                del record[field][0]["version"]
+                self.assertTrue(validate_record(kind, record))
+
     def test_schema_valid(self):
         self.assertEqual("BT collaboration records v1", load_schema()["title"])
     def test_comment_requires_author(self):

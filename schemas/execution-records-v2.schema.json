@@ -895,6 +895,9 @@
                   "waived_at"
                 ],
                 "properties": {
+                  "required": {
+                    "const": true
+                  },
                   "skip_policy": {
                     "const": "explicit_waiver"
                   }

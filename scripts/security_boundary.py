@@ -37,6 +37,7 @@ class Resource:
     source_version: str = "v1"
     content: Any = None
     review_session: str | None = None
+    author_principal_ref: str | None = None
 
 
 @dataclass
@@ -89,7 +90,7 @@ class AuthorizationPolicy:
             chair = principal.principal_ref in review.chair_principals
             assigned = principal.principal_ref in review.assigned_reviewers
             if not review.released:
-                author = assigned and principal.principal_ref in review.submitted_reviewers
+                author = assigned and principal.principal_ref == resource.author_principal_ref
                 if not (author or chair):
                     return Decision(False, "review_isolation_denied")
             elif not (assigned or chair):
@@ -151,10 +152,20 @@ class ContextAssembler:
                 "acl_decision_ref": f"acl:{principal.principal_ref}:{reference}:{after.policy_version}",
                 "transformation_version": "identity/1",
             })
+        delivered = []
+        for item in included:
+            resource = self.resources.get(item["reference"])
+            if resource is None or resource.workspace_id != workspace_id:
+                continue
+            decision = self.policy.authorize_read(principal, resource)
+            if decision.allowed:
+                item["acl_decision_ref"] = (
+                    f"acl:{principal.principal_ref}:{resource.reference}:{decision.policy_version}")
+                delivered.append(item)
         manifest = {
             "id": snapshot_id, "workspace_id": workspace_id,
             "captured_at": datetime.now(timezone.utc).isoformat(),
-            "items": included, "policy_version": "cfm-03/1",
+            "items": delivered, "policy_version": "cfm-03/1",
         }
         canonical = json.dumps(manifest, sort_keys=True, separators=(",", ":"))
         manifest["digest"] = hashlib.sha256(canonical.encode()).hexdigest()

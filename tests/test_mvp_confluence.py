@@ -47,12 +47,55 @@ class ConfluenceAdapterTests(unittest.TestCase):
         self.assertFalse(calls[0].exists())
         self.assertEqual(hashlib.sha256(page.body_html.encode()).hexdigest(), page.source_sha256)
 
+    def test_rich_page_without_external_url_uses_matching_request_provenance(self):
+        from bt_mvp.confluence import fetch_rich_page
+
+        def runner(args, **kwargs):
+            output = Path(args[args.index("--output-file") + 1])
+            output.write_text("<p>Rich body</p>", encoding="utf-8")
+            payload = load_page_fixture()
+            del payload["data"]["externalUrl"]
+            payload["request"] = {"urlOrId": PAGE_URL}
+            payload["data"]["body"] = {"format": "html", "outputFile": str(output)}
+            return subprocess.CompletedProcess(args, 0, json.dumps(payload), "")
+
+        page = fetch_rich_page(PAGE_URL, runner=runner)
+        self.assertEqual(PAGE_URL, page.source_url)
+        self.assertEqual("12345", page.page_id)
+        self.assertEqual("<p>Rich body</p>", page.body_html)
+
+    def test_rich_page_missing_url_rejects_unbound_or_mismatched_identity(self):
+        from bt_mvp.confluence import fetch_rich_page
+        cases = [
+            (None, "12345"),
+            ({}, "12345"),
+            ([], "12345"),
+            ({"urlOrId": PAGE_URL.replace("example.", "other.")}, "12345"),
+            ({"urlOrId": PAGE_URL.replace("12345", "99999")}, "12345"),
+            ({"urlOrId": PAGE_URL}, "99999"),
+        ]
+        for request, page_id in cases:
+            with self.subTest(request=request, page_id=page_id):
+                def runner(args, **kwargs):
+                    output = Path(args[args.index("--output-file") + 1])
+                    output.write_text("<p>Rich body</p>", encoding="utf-8")
+                    payload = load_page_fixture()
+                    del payload["data"]["externalUrl"]
+                    payload["request"] = request
+                    payload["data"]["id"] = page_id
+                    payload["data"]["body"] = {"format": "html", "outputFile": str(output)}
+                    return subprocess.CompletedProcess(args, 0, json.dumps(payload), "")
+
+                with self.assertRaises(ConfluenceReadError):
+                    fetch_rich_page(PAGE_URL, runner=runner)
+
     def test_rich_page_rejects_identity_body_and_size_failures(self):
         from bt_mvp.confluence import fetch_rich_page
         changes = [
             lambda d: d.update(id="999"),
             lambda d: d.update(type="live_doc"),
             lambda d: d.update(externalUrl=PAGE_URL.replace("example.", "other.")),
+            lambda d: d.update(externalUrl=""),
             lambda d: d.update(metadata={"version": {"number": 0}}),
             lambda d: d.update(metadata=[]),
             lambda d: d["body"].update(outputFile="/unrequested"),
@@ -67,6 +110,7 @@ class ConfluenceAdapterTests(unittest.TestCase):
                 paths.append(output)
                 output.write_bytes(b"x" * (1_048_577 if change is None else 20))
                 payload = load_page_fixture()
+                payload["request"] = {"urlOrId": PAGE_URL}
                 payload["data"]["body"] = {"format": "html", "outputFile": str(output)}
                 change and change(payload["data"])
                 return subprocess.CompletedProcess(args, 0, json.dumps(payload), "PRIVATE")

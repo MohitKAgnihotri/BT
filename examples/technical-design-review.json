@@ -18,6 +18,7 @@
   "assignments": [
     {
       "id": "assignment:architecture",
+      "workspace_id": "engineering-team",
       "task_id": "task:design-review:001",
       "role_id": "architecture-specialist",
       "role_version": "1.0",
@@ -31,6 +32,7 @@
     },
     {
       "id": "assignment:implementation",
+      "workspace_id": "engineering-team",
       "task_id": "task:design-review:001",
       "role_id": "implementation-specialist",
       "role_version": "1.0",
@@ -44,6 +46,7 @@
     },
     {
       "id": "assignment:risk",
+      "workspace_id": "engineering-team",
       "task_id": "task:design-review:001",
       "role_id": "risk-reviewer",
       "role_version": "1.0",
@@ -57,6 +60,7 @@
     },
     {
       "id": "assignment:critic",
+      "workspace_id": "engineering-team",
       "task_id": "task:design-review:001",
       "role_id": "independent-critic",
       "role_version": "1.0",
