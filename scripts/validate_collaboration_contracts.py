@@ -130,6 +130,18 @@ def validate_collaboration_graph(records: dict[str, list[dict[str, Any]]],
             return child.get("review_group_id") == parent.get("review_group_id")
         return True
 
+    def review_pins(refs: list[dict[str, Any]], owner: str, workspace: str) -> set:
+        pins = set()
+        for snapshot_ref in refs:
+            resolve(snapshot_ref, {"artifact", "evidence"}, owner, workspace)
+            if not snapshot_ref.get("version"):
+                errors.append(f"{owner}: review snapshot requires an exact version")
+            pin = (_refkey(snapshot_ref), snapshot_ref.get("version"))
+            if pin in pins:
+                errors.append(f"{owner}: duplicate review snapshot reference")
+            pins.add(pin)
+        return pins
+
     def require_grant(ref: dict[str, Any] | None, capability: str, principal: str,
                       scope_ref: dict[str, Any], owner: str, workspace: str) -> None:
         grant = resolve(ref, "authority_grant", owner, workspace)
@@ -187,7 +199,9 @@ def validate_collaboration_graph(records: dict[str, list[dict[str, Any]]],
                 if locator["kind"] == "line_range" and locator["start"] > locator["end"]:
                     errors.append(f"{owner}: line range start exceeds end")
             elif collection == "AuthorityGrant":
-                resolve(record["scope_ref"], {"task", "workflow_run", "assignment", "artifact", "workspace"}, owner, workspace)
+                resolve(record["scope_ref"], {"task", "workflow_run", "assignment", "artifact",
+                                             "workspace", "feedback", "review_session", "tool_action"},
+                        owner, workspace)
                 if record.get("valid_until"):
                     valid_until = _parse_timestamp(record["valid_until"])
                     grant_created = _parse_timestamp(record["created_at"])
@@ -298,6 +312,7 @@ def validate_collaboration_graph(records: dict[str, list[dict[str, Any]]],
                         errors.append(f"{owner}: accepted resolution requires evidence or verified non-code rationale")
             elif collection == "ReviewSession":
                 resolve(record["scope_ref"], {"task", "workflow_run", "assignment"}, owner, workspace)
+                review_pins(record["artifact_refs"], owner, workspace)
                 release = resolve(record.get("release_ref"), "review_release", owner, workspace)
                 if record["status"] == "released" and not release:
                     errors.append(f"{owner}: released session requires a release record")
@@ -315,16 +330,21 @@ def validate_collaboration_graph(records: dict[str, list[dict[str, Any]]],
                               and x["identity"] != record["identity"]]
                 if duplicates:
                     errors.append(f"{owner}: reviewer has multiple first-pass submissions for one session")
-                for artifact_ref in record["artifact_snapshot_refs"]:
-                    resolve(artifact_ref, {"artifact", "evidence"}, owner, workspace)
+                pins = review_pins(record["artifact_snapshot_refs"], owner, workspace)
+                if session and pins != {(_refkey(r), r.get("version")) for r in session["artifact_refs"]}:
+                    errors.append(f"{owner}: submission snapshot must match the session snapshot")
                 for finding_ref in record["finding_refs"]:
                     resolve(finding_ref, "finding", owner, workspace)
             elif collection == "ReviewRelease":
                 session = resolve(record["session_ref"], "review_session", owner, workspace)
+                if record["released_by"]["actor_type"] != "human":
+                    errors.append(f"{owner}: only a human authority may release reviews")
                 require_grant(record["authority_grant_ref"], "review.release",
                               record["released_by"]["principal_id"], record["session_ref"], owner, workspace)
-                if session and session["status"] != "isolated":
-                    errors.append(f"{owner}: review session is not in isolated state")
+                if session and (session["status"] not in {"released", "closed"}
+                                or session.get("release_ref") != {
+                                    "kind": "review_release", "identity": record["identity"]}):
+                    errors.append(f"{owner}: release requires its linked released or closed session")
                 if session and session["release_policy"] == "all_submitted":
                     submitted = {x["reviewer_principal_id"] for x in records.get("ReviewSubmission", [])
                                  if x["session_ref"] == record["session_ref"]}

@@ -60,6 +60,21 @@
         }
       }
     },
+    "ReviewSnapshotReference": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/Reference"
+        },
+        {
+          "properties": {
+            "kind": {
+              "enum": ["artifact", "evidence"]
+            }
+          },
+          "required": ["version"]
+        }
+      ]
+    },
     "Actor": {
       "type": "object",
       "additionalProperties": false,
@@ -1119,8 +1134,9 @@
         "artifact_refs": {
           "type": "array",
           "minItems": 1,
+          "uniqueItems": true,
           "items": {
-            "$ref": "#/$defs/Reference"
+            "$ref": "#/$defs/ReviewSnapshotReference"
           }
         },
         "release_policy": {
@@ -1173,8 +1189,9 @@
         "artifact_snapshot_refs": {
           "type": "array",
           "minItems": 1,
+          "uniqueItems": true,
           "items": {
-            "$ref": "#/$defs/Reference"
+            "$ref": "#/$defs/ReviewSnapshotReference"
           }
         },
         "finding_refs": {
@@ -1215,7 +1232,12 @@
           "$ref": "#/$defs/Reference"
         },
         "released_by": {
-          "$ref": "#/$defs/Actor"
+          "$ref": "#/$defs/Actor",
+          "properties": {
+            "actor_type": {
+              "const": "human"
+            }
+          }
         },
         "reason": {
           "type": "string",

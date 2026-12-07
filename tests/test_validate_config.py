@@ -1,7 +1,10 @@
 import copy
+import contextlib
 import importlib.util
+import io
 from pathlib import Path
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location("validate_config", ROOT / "scripts" / "validate_config.py")
@@ -40,6 +43,46 @@ class SemanticValidationTests(unittest.TestCase):
 
     def test_reference_bundle_is_valid(self):
         self.assertEqual([], self.errors())
+
+    def test_cli_validates_every_assignment_against_core_schema(self):
+        original_load = module.load
+        path = ROOT / "examples" / "technical-design-review.json"
+        for index in range(len(self.task["assignments"])):
+            with self.subTest(assignment=index):
+                task_bundle = copy.deepcopy(self.task)
+                for assignment in task_bundle["assignments"]:
+                    assignment["workspace_id"] = task_bundle["task"]["workspace_id"]
+                del task_bundle["assignments"][index]["question"]
+                output, errors = io.StringIO(), io.StringIO()
+                with patch.object(module, "load", side_effect=lambda p: (
+                        task_bundle if p == path else original_load(p))), \
+                        contextlib.redirect_stdout(output), contextlib.redirect_stderr(errors):
+                    result = module.main()
+                self.assertEqual(1, result)
+                self.assertIn("question", errors.getvalue())
+
+    def test_core_configuration_rejects_cross_workspace_context(self):
+        self.task["task"]["context"] = [
+            {"kind": "artifact", "id": "other", "workspace_id": "other-workspace"}]
+        self.assertTrue(any("crosses workspace" in e for e in self.errors()))
+
+    def test_assignment_workspace_must_match_owning_task(self):
+        self.task["assignments"][0]["workspace_id"] = "other-workspace"
+        self.assertTrue(any("workspace" in e for e in self.errors()))
+
+    def test_independent_first_passes_cannot_receive_peer_findings(self):
+        investigation = self.workflow["stages"][1]
+        first = copy.deepcopy(investigation)
+        first.update(id="architecture-first", target_slots=["architecture"],
+                     produces=["architecture-findings"])
+        investigation["target_slots"] = ["implementation", "risk"]
+        investigation["produces"] = ["implementation-findings", "risk-register"]
+        investigation["depends_on"] = [
+            {"stage_id": "architecture-first", "condition": {"type": "success"}}]
+        investigation["required_inputs"].append("architecture-findings")
+        self.workflow["stages"].insert(1, first)
+        self.assertEqual([], self.schema_errors("workflow-v1.schema.json", self.workflow))
+        self.assertTrue(any("CFG-010" in e for e in self.errors()))
 
     def test_dependency_condition_requires_type_specific_fields(self):
         self.workflow["stages"][1]["depends_on"] = [

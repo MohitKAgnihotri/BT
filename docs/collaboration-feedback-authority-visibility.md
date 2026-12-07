@@ -28,6 +28,7 @@ Rules:
 6. Consequential decisions remain in the separate human-owned Decision domain.
 7. Activation, waiver and revocation are separate audited operations. Waivers are prohibited for non-waivable constraints and always bound to exact scope; expiry is optional and, when present, must be after creation and cannot outlive the constraint.
 8. Runtime authorization checks current grant status, expiry, grantor provenance, actor binding and resource scope at operation time. Offline validation does not authenticate principals or replace live authorization.
+9. Grant scopes include feedback, review sessions and tool actions as well as workspace/task/run/assignment/artifact scopes. A valid scope kind does not broaden a grant: the operation still requires the exact capability, principal and scope.
 
 ## 2. Visibility
 
@@ -43,13 +44,19 @@ A read is allowed only when all applicable checks pass: workspace membership ∩
 Authorize every record and referenced target independently. A reference, notification, search hit, count, summary or context inclusion never grants access.
 
 ### Independent review
-1. A review session pins artifact versions and assigned reviewer principals.
+1. A review session pins exact artifact/evidence versions and assigned reviewer principals. Snapshot references cannot be unversioned or duplicated; each submission must contain the same identity/version set as its session.
 2. Each reviewer submits a first-pass review against that snapshot.
-3. While isolated, each submission/findings are visible only to their author and designated review chair; not to peer reviewers or implementers.
+3. While isolated, each submission/findings are visible only to their author and designated review chair; not to peer reviewers or implementers. Author access requires an explicit resource-to-author principal binding; submitting one's own review does not grant access to another reviewer's draft. Missing author bindings fail closed for reviewers.
 4. Default release is `all_submitted`: peer submissions become visible only after every assigned reviewer submits. An early release requires the explicit `authorized_chair_release` policy and a recorded reason/authority grant.
 5. Release is a separate immutable record. Original isolated state and submission snapshots remain auditable.
 6. The same policy applies to APIs, timeline, search, counts, notifications, exports, summaries and agent context.
 7. A late review after release is marked as a late independent review; it does not rewrite the first-pass snapshot or silently reopen release.
+
+Release requires a human actor with an exact `review.release` grant. The live
+transition starts from an isolated session; the offline graph validator checks
+the resulting persisted graph, where the session is `released` or `closed` and
+links back to that release record. An isolated session with a release record is
+not a completed release graph.
 
 ## 3. Feedback closure
 

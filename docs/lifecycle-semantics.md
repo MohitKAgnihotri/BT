@@ -73,6 +73,7 @@ The v2 record shapes are defined in [execution-records-v2.schema.json](../schema
 `pending → ready → running → completed|partial|blocked|failed|cancelled|skipped`
 
 - `skipped` is not an ordinary success state. An optional stage may be skipped only when `required=false` and `skip_policy=optional_only`.
+- Both schema and graph validation reject `explicit_waiver` for an optional skipped stage; a waiver reference cannot bypass the optional-only rule.
 - A required stage may be skipped only with a separate `StageSkipWaiverV2` bound to the exact workflow run and stage run, authorized by a human, and unexpired at `waived_at`; record the waiver reference and matching reason. The waiver carries an authorization-decision reference, which the live policy boundary must authenticate and authorize. `skip_policy=never` forbids skipping.
 - A stage cannot be skipped if it has an unsatisfied required downstream dependency, unless the workflow explicitly models that dependency as optional or the same authorized waiver covers it.
 - Agents and runtime adapters cannot issue waivers or set stage state. The orchestrator validates the guard and records the transition event.

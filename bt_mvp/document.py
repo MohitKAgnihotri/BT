@@ -68,13 +68,22 @@ def parse_document(markdown: str, version: int, previous: Document | None = None
         raw.append((heading, section_path, start, end, digest))
     new_digests = Counter(s[4] for s in raw)
     new_paths = Counter(s[1] for s in raw)
-    sections = []
-    for order, (heading, section_path, start, end, digest) in enumerate(raw):
-        candidate = None
+    matches = {}
+    claimed = set()
+    for order, (_, _, _, _, digest) in enumerate(raw):
         if old_digests[digest] == new_digests[digest] == 1:
             candidate = next(s for s in old if s.digest == digest)
-        elif old_paths[section_path] == new_paths[section_path] == 1:
-            candidate = next(s for s in old if s.path == section_path)
+            if candidate.id not in claimed:
+                matches[order] = candidate
+                claimed.add(candidate.id)
+    sections = []
+    for order, (heading, section_path, start, end, digest) in enumerate(raw):
+        candidate = matches.get(order)
+        if candidate is None and old_paths[section_path] == new_paths[section_path] == 1:
+            path_match = next(s for s in old if s.path == section_path)
+            if path_match.id not in claimed:
+                candidate = path_match
+                claimed.add(candidate.id)
         sections.append(Section(candidate.id if candidate else uuid4().hex,
                                 heading, section_path, order, start, end, digest,
                                 render_fragment(markdown[start:end])[1]))

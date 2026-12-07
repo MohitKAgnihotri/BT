@@ -170,7 +170,9 @@ export function focusAnchor(anchor, threadId = null) {
   clearAnchor();
   const section = document.getElementById("section-" + anchor.section_id);
   const data = current?.document.sections.find(s => s.id === anchor.section_id);
-  if (!section || !data || anchor.version !== current.spec.version ||
+  if (!section || !data || !Number.isInteger(anchor.version) ||
+      anchor.version < 1 || anchor.version > current.spec.version ||
+      (current.document.kind === "rich" && anchor.version !== current.spec.version) ||
       data.digest !== anchor.section_digest || section.textContent !== data.text) {
     showError("Outdated or invalid source anchor; no replacement was selected.");
     return false;

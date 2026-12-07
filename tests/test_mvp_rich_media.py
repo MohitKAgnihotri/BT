@@ -119,6 +119,28 @@ class RichMediaTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             verify_assets(assets, target)
 
+    def test_existing_asset_with_public_permissions_is_rejected_on_adopt_and_restore(self):
+        from bt_mvp.rich_media import verify_assets
+        stage, _, assets = self.acquire(runner=self.native())
+        root = self.root / "assets"
+        stage.adopt(root, assets)
+        path = root / assets[0].asset_id
+        path.chmod(0o644)
+        for operation in (lambda: stage.adopt(root, assets), lambda: verify_assets(assets, root)):
+            with self.subTest(operation=operation):
+                with self.assertRaises(ValueError):
+                    operation()
+        self.assertEqual(0o644, path.stat().st_mode & 0o777)
+
+    def test_restore_rejects_non_private_asset_directory(self):
+        from bt_mvp.rich_media import verify_assets
+        stage, _, assets = self.acquire(runner=self.native())
+        root = self.root / "assets"
+        stage.adopt(root, assets)
+        root.chmod(0o755)
+        with self.assertRaises(ValueError):
+            verify_assets(assets, root)
+
     def test_foreign_or_ambiguous_file_id_never_downloads(self):
         for change in (
             lambda op, r: {**r, "contentId": "foreign"},

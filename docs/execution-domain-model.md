@@ -162,6 +162,12 @@ The v1 core schema permits `Reference.kind = agent_run` but defines no correspon
 
 The v1 `Assignment` remains task-linked and does not carry run/stage/slot identity. The v2 `AssignmentV2` requires typed references to exactly one task, workflow run and stage run, plus a distinct `role_slot_id`; it does not overload `role_id`. V1 remains available for compatibility and is not silently upgraded.
 
+The assignment's task must equal its workflow run's task. Internal typed
+references throughout an execution record must match their identity's entity
+kind and the owning record's workspace, including iteration, stage and governance
+references. Opaque metadata and explicitly external provenance are not internal
+ownership relationships.
+
 The v1 invocation schema couples an invocation to `attempt_id`. V2 `InvocationV2` removes that field; `AttemptV2` is a separate record with its own identity, ordinal, pinned binding and input digest. Retries create additional attempt records under the same invocation.
 
 The workflow definition's stage remains a definition. V2 `StageRunV2` represents a runtime occurrence and references both the workflow run and immutable stage definition. `WorkflowRunV2` pins task iteration, workflow/squad definitions and configuration digests.

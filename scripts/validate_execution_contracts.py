@@ -141,6 +141,22 @@ def validate_execution_graph(
     """Validate referential integrity beyond JSON Schema's single-record scope."""
     errors: list[str] = []
     by_type: dict[str, dict[tuple[str, str, str], dict[str, Any]]] = {}
+
+    def check_workspace(value: Any, workspace: str, owner: str) -> None:
+        if isinstance(value, dict):
+            if "kind" in value and "identity" in value:
+                if value["kind"] != value["identity"]["entity_type"]:
+                    errors.append(f"{owner}: reference kind and identity type mismatch")
+                if value["kind"] != "external" and value["identity"]["workspace_id"] != workspace:
+                    errors.append(f"{owner}: internal reference crosses workspace")
+                return
+            for name, child in value.items():
+                if name != "metadata":
+                    check_workspace(child, workspace, owner)
+        elif isinstance(value, list):
+            for child in value:
+                check_workspace(child, workspace, owner)
+
     for record_collection, items in records.items():
         for item in items:
             entity_type = item["identity"]["entity_type"]
@@ -150,6 +166,8 @@ def validate_execution_graph(
             if key in by_type[entity_type]:
                 errors.append(f"duplicate identity: {key}")
             by_type[entity_type][key] = item
+            check_workspace(item, item["identity"]["workspace_id"],
+                            f"{record_collection} {key}")
 
     if role_definitions is not None:
         for run in by_type.get("workflow_run", {}).values():
@@ -212,6 +230,8 @@ def validate_execution_graph(
         stage = resolve(assignment["stage_run_ref"], "stage_run", owner)
         if task and run and task["identity"]["workspace_id"] != run["identity"]["workspace_id"]:
             errors.append(f"{owner}: task and workflow run cross workspace")
+        if run and run.get("task_ref") and _ref_key(run["task_ref"]) != _ref_key(assignment["task_ref"]):
+            errors.append(f"{owner}: assignment task differs from workflow run task")
         if run and stage and stage["workflow_run_ref"] != assignment["workflow_run_ref"]:
             errors.append(f"{owner}: stage run belongs to a different workflow run")
         if stage and assignment["role_slot_id"] not in stage.get("role_slot_ids", []):
@@ -278,9 +298,13 @@ def validate_execution_graph(
                 errors.append(f"{owner}: event and workflow run cross workspace")
 
     for stage in records.get("StageRunV2", []):
-        if stage.get("status") != "skipped" or not stage.get("required"):
+        if stage.get("status") != "skipped":
             continue
         owner = f"stage run {_key(stage['identity'])}"
+        if not stage.get("required"):
+            if stage.get("skip_policy") != "optional_only":
+                errors.append(f"{owner}: optional skipped stage requires optional_only policy")
+            continue
         if stage.get("skip_policy") != "explicit_waiver":
             errors.append(f"{owner}: required skipped stage needs explicit_waiver policy")
             continue

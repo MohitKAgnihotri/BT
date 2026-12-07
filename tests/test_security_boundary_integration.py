@@ -13,7 +13,7 @@ class SecurityBoundaryIntegrationTests(unittest.TestCase):
                                     frozenset({"chair"}), {"reviewer-a"}, False)
         self.policy = AuthorizationPolicy({"review-1": self.review})
         self.alice = Principal("reviewer-a", "agent", frozenset({"ws-a"}),
-                               frozenset({"task:task-1"}), frozenset({"doc-1", "doc-2", "review-a"}))
+                               frozenset({"task:task-1"}), frozenset({"doc-1", "doc-2", "review-a", "review-b"}))
         self.bob = Principal("reviewer-b", "human", frozenset({"ws-a"}),
                              frozenset({"task:task-1"}), frozenset({"doc-1", "review-a", "review-b"}))
         self.member_only = Principal("member", "human", frozenset({"ws-a"}),
@@ -29,6 +29,31 @@ class SecurityBoundaryIntegrationTests(unittest.TestCase):
                                  frozenset({"reviewer-a", "reviewer-b", "chair"}),
                                  frozenset({"reviewer-a", "reviewer-b", "chair"}),
                                  content={"finding": "private"}, review_session="review-1")
+        self.review_a.author_principal_ref = "reviewer-a"
+        self.review_b.author_principal_ref = "reviewer-b"
+
+    def test_submitted_reviewers_cannot_read_each_others_isolated_drafts(self):
+        self.review.submitted_reviewers.add("reviewer-b")
+        for principal, own, peer in ((self.alice, self.review_a, self.review_b),
+                                     (self.bob, self.review_b, self.review_a)):
+            with self.subTest(principal=principal.principal_ref):
+                self.assertTrue(self.policy.authorize_read(principal, own).allowed)
+                self.assertFalse(self.policy.authorize_read(principal, peer).allowed)
+
+    def test_isolated_review_without_author_fails_closed_for_reviewer(self):
+        self.review_a.author_principal_ref = None
+        self.assertFalse(self.policy.authorize_read(self.alice, self.review_a).allowed)
+
+    def test_final_manifest_excludes_earlier_item_revoked_while_reading_later_item(self):
+        second = Resource("doc-2", "ws-a", "task:task-1",
+                          frozenset({"reviewer-a"}), frozenset({"reviewer-a"}))
+        def reader(reference):
+            if reference == "doc-2":
+                self.doc.target_acl = frozenset({"reviewer-b"})
+            return {"text": "source"}
+        assembler = ContextAssembler(self.policy, reader, {"doc-1": self.doc, "doc-2": second})
+        snapshot = assembler.assemble(self.alice, ["doc-1", "doc-2"], "ws-a")
+        self.assertEqual(["doc-2"], [item["reference"] for item in snapshot["items"]])
 
     def test_context_filters_scope_audience_and_target_acl_before_read(self):
         calls = []

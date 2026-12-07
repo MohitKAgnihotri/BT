@@ -158,6 +158,7 @@ class BrowserImportApiTests(unittest.IsolatedAsyncioTestCase):
                 Image.new("RGB", (4, 3), "red").save(image)
                 mime, width, height, size, digest = verify_image(image)
                 image.rename(stage.root / digest)
+                (stage.root / digest).chmod(0o600)
                 stage.files[digest] = stage.root / digest
                 page = rich_page('<p>Text</p><img data-id="file1" alt="Diagram">')
                 document = normalize_rich_page(page)

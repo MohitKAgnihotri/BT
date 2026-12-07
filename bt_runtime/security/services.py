@@ -86,10 +86,24 @@ class ContextService:
             })
             self._audit("context.read.allowed", principal.principal_ref, reference,
                         "allowed", after.policy_version)
+        delivered = []
+        for item in items:
+            resource = self.catalog.describe(item["reference"])
+            if resource is None or resource.workspace_id != workspace_id:
+                continue
+            decision = self.policy.authorize_read(
+                principal, resource, workspace_id, "before_snapshot_delivery")
+            track_policy_version(decision.policy_version)
+            if not decision.allowed:
+                self._audit("context.delivery.denied", principal.principal_ref, item["reference"],
+                            decision.reason, decision.policy_version)
+                continue
+            item["acl_decision_ref"] = decision.decision_ref
+            delivered.append(item)
         policy_versions = observed_versions
         snapshot = {
             "id": snapshot_id, "workspace_id": workspace_id,
-            "captured_at": self.clock.now().isoformat(), "items": items,
+            "captured_at": self.clock.now().isoformat(), "items": delivered,
             "policy_version": next(iter(policy_versions), "unresolved"),
         }
         snapshot["digest"] = canonical_digest(snapshot)

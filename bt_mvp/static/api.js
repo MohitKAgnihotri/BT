@@ -33,6 +33,6 @@ export function connectEvents(onSnapshot, onEvent) {
     if (event.type === "snapshot") onSnapshot(event.state);
     else onEvent(event);
   };
-  source.onerror = () => request("/api/state").then(onSnapshot).catch(e => showError(e.message));
+  source.onerror = () => onEvent({type: "reconnect"});
   return source;
 }

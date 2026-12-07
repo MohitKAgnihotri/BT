@@ -317,7 +317,8 @@ store; restore validates its source, decoder and evidence identities without
 starting turns or fetching images again. Rich-v2 uses private format-4 snapshots;
 verified content-addressed image files live beside the store at `<store>.assets`
 (0700 directory, 0600 files). Keep that directory with its JSON snapshot:
-missing/tampered files refuse restore rather than silently fetching replacements.
+Missing/tampered files or non-private directory/file modes refuse restore rather
+than silently fetching replacements or repairing permissions.
 Without a persistent store, assets belong to the server's temporary lifetime.
 Existing rich-v1/format-3 reviews keep their reader, digest and evidence without
 automatic migration. Reports retain table relationships, image metadata and coverage.
@@ -336,6 +337,9 @@ thread. Tagging or selecting another agent replaces that default; additional exp
 selections can notify multiple agents. New threads have no default recipient.
 Only selected agents respond; clear the selection to save a comment without an
 automatic reply. Unchecking a recipient overrides an `@mention` left in the text.
+An invalid or cleared source selection discards the previous pending comment
+action. Human-directed suggestions and failed suggestion fallbacks remain replies
+in the requesting thread.
 Initial reviews, **Start debate round**, spec reassessment and
 **Synthesize** remain explicit workspace-wide actions.
 **Agent collaboration** is a saved, explicitly opt-in setting, off in new and
@@ -354,6 +358,10 @@ and findings. Message Markdown uses the same safe local renderer as the spec;
 images never load externally, and code stays literal. Collapse/expand a thread
 without losing its reply draft, recipients or message type; its collapsed state
 survives live refreshes and filter changes in the current browser session.
+Live refreshes preserve focus on surviving discussion actions and draft controls,
+including textarea selection; a removed action falls back to its surviving thread
+toggle. Reconnect fetches use the same request sequencing as other refreshes, so
+an older response cannot overwrite a newer snapshot.
 The sidebar follows document position; click a
 quote/section header to scroll to and highlight it. Quote navigation uses the
 validated codepoint range, including repeated text/emoji, opens enclosing expands
@@ -361,10 +369,17 @@ and scrolls wide tables locally. The highlight and associated thread remain
 active until replaced or dismissed with Escape; obsolete anchors never attach
 to another matching string. Open, Resolved, Outdated and Needs-you
 filters retain all history. Changed/deleted sections mark old anchors outdated.
+Markdown section identities are unique across edits and moves. An unchanged
+section's exact digest/range anchor remains navigable after an unrelated section
+changes; rich anchors remain bound to their imported version. Section prompts
+and suggestion diffs use normalized document offsets, including CRLF imports.
 **Resolve thread** sits beside **Reply**, with **Reopen thread** available in the
 Resolved filter; the actions also remain at the top of each thread.
 Explicitly answer questions, and accept/reject each section suggestion using its
-before/after diff. Typing appears in the thread being answered. **Page history** compares any
+before/after diff. Reports retain suggestion rejection even for non-executable
+rich proposals. Typing appears in the thread being answered. Active-turn
+identities are included in browser snapshots so reconnect/reload restores typing;
+they are not persisted or restarted after a server restart. **Page history** compares any
 two saved versions. **Your name** assigns a browser-local participant ID; names and reactions
 are display aids, not authenticated accounts or approval votes.
 

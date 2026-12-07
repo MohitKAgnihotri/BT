@@ -1,6 +1,6 @@
 import {request, showError, connectEvents} from "./api.js";
 import {renderDocument, selectedAnchor} from "./document.js";
-import {renderDiscussion, configureDiscussion, updateTurn, resetTurns, node, button, agentControls} from "./discussion.js";
+import {renderDiscussion, configureDiscussion, updateTurn, node, button, agentControls} from "./discussion.js";
 import {showHistory, renderDiff} from "./history.js";
 
 let state = null;
@@ -273,6 +273,9 @@ function closeComment() {
 function selectionChanged(event) {
   if (!state || !el("edit-pane").hidden) return;
   if (el("comment-popover").contains(event.target) || event.target === el("selection-comment")) return;
+  pendingAnchor = null;
+  pendingRange = null;
+  el("selection-comment").hidden = true;
   try {
     const selected = selectedAnchor(state);
     if (selected) {
@@ -421,7 +424,7 @@ el("token-form").querySelector("form").onsubmit = safely(async () => {
 async function boot() {
   await refresh();
   if (state.needs_import) return;
-  events = connectEvents(snapshot => {++refreshSequence; resetTurns(); state = snapshot; render();},
+  events = connectEvents(snapshot => {++refreshSequence; state = snapshot; render();},
     event => {
       updateTurn(event);
       if (event.type !== "agent_delta")

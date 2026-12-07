@@ -489,6 +489,93 @@ class WorkspaceBrowserTests(unittest.TestCase):
         self.select_quote()
         self.page.get_by_role("button", name="Comment on selection").click()
 
+    def test_unchanged_section_anchor_survives_another_section_edit(self):
+        page = self.page
+        self.open_comment()
+        page.locator("#comment-body").fill("Stable anchor")
+        page.get_by_role("button", name="Post comment", exact=True).click()
+        thread = page.locator(".thread").filter(has_text="Stable anchor").first
+        thread.wait_for()
+        page.get_by_role("button", name="Edit spec", exact=True).click()
+        editor = page.locator("#spec-editor")
+        editor.fill(editor.input_value().replace("Own it.", "Ownership updated."))
+        page.get_by_role("button", name="Save version", exact=True).click()
+        page.locator("#document").filter(has_text="Ownership updated.").wait_for()
+        thread.locator(".anchor-button").click()
+        self.assertEqual("hi", page.evaluate(
+            "() => CSS.highlights.get('bt-source')?.values().next().value?.toString()"))
+
+    def test_invalid_selection_discards_previous_comment_action(self):
+        self.select_quote()
+        expect(self.page.locator("#selection-comment")).to_be_visible()
+        self.page.evaluate("""() => {
+          const paragraphs = document.querySelectorAll('#document .spec-section p');
+          const range = document.createRange();
+          range.setStart(paragraphs[0].firstChild, 0);
+          range.setEnd(paragraphs[1].firstChild, 2);
+          getSelection().removeAllRanges(); getSelection().addRange(range);
+          document.dispatchEvent(new Event('mouseup'));
+        }""")
+        expect(self.page.locator("#error")).to_contain_text("within one section")
+        expect(self.page.locator("#selection-comment")).to_be_hidden()
+
+    def test_discussion_action_focus_survives_state_refresh(self):
+        page = self.page
+        self.open_comment()
+        page.locator("#comment-body").fill("Focused reaction")
+        page.get_by_role("button", name="Post comment", exact=True).click()
+        reaction = page.locator(".message").filter(has_text="Focused reaction").get_by_role(
+            "button", name=re.compile(r"^👍 Agree"))
+        reaction.wait_for()
+        reaction.focus()
+        page.request.post(self.url + "api/participants", data={"display_name": "Focus refresh"},
+                          headers={"x-bt-workspace": "1"})
+        page.locator("#participants").filter(has_text="Focus refresh").wait_for()
+        expect(reaction).to_be_focused()
+
+    def test_delayed_reconnect_fetch_cannot_replace_newer_snapshot(self):
+        page = self.page
+        page.add_init_script("""window.EventSource = class {
+          constructor() { window.testEvents = this; }
+          close() {}
+        };""")
+        page.reload()
+        page.wait_for_function("() => window.testEvents?.onerror")
+        state = page.request.get(self.url + "api/state").json()
+        page.evaluate("""state => {
+          const original = window.fetch;
+          window.fetch = (url, options) => url === '/api/state' ?
+            new Promise(resolve => { window.finishOldState = () =>
+              resolve(new Response(JSON.stringify({...state, title: 'Old snapshot'}))); }) :
+            original(url, options);
+          window.testEvents.onerror();
+          window.testEvents.onmessage({data: JSON.stringify({
+            type: 'snapshot', state: {...state, title: 'New snapshot'}
+          })});
+        }""", state)
+        page.evaluate("""async () => {
+          window.finishOldState();
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        }""")
+        expect(page.locator("#title")).to_have_text("New snapshot")
+
+    def test_active_turn_snapshot_restores_typing_after_reload(self):
+        page = self.page
+        state = page.request.get(self.url + "api/state").json()
+        state["active_turns"] = [{"turn": "in-flight", "participant": "risk-reviewer",
+                                 "thread_id": None}]
+        page.route("**/api/state", lambda route: route.fulfill(json=state))
+        page.add_init_script("""window.EventSource = class {
+          constructor() { window.testEvents = this; }
+          close() {}
+        };""")
+        page.reload()
+        expect(page.locator("#review-activity .typing")).to_contain_text("risk-reviewer")
+        page.evaluate("""state => window.testEvents.onmessage({
+          data: JSON.stringify({type: 'snapshot', state})
+        })""", state)
+        expect(page.locator("#review-activity .typing")).to_have_count(1)
+
     def test_comment_composer_floats_at_selection_without_scrolling_to_page_bottom(self):
         page = self.page
         # Leave room below the quote; short-window clamping has separate coverage.

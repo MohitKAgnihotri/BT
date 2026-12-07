@@ -12,6 +12,11 @@ try:
 except ImportError as exc:
     raise SystemExit("Install validation dependencies: python -m pip install -r requirements-dev.txt") from exc
 
+try:
+    from scripts.validate_execution_contracts import validate_core_workspace_references
+except ModuleNotFoundError:
+    from validate_execution_contracts import validate_core_workspace_references
+
 ROOT = Path(__file__).resolve().parents[1]
 BUNDLE = ROOT / "examples" / "technical-design-review"
 SCHEMAS = ROOT / "schemas"
@@ -235,7 +240,29 @@ def semantic_errors(roles: list[dict], squad: dict, workflow: dict, task_bundle:
         if not isolated_roles.intersection(investigation_roles):
             errors.append("CFG-010 investigation stage does not include isolated review roles")
 
+    for stage in stages:
+        earlier_roles = {
+            slot_map[slot]["role_id"]
+            for ancestor in ancestors(stage["id"], stage_map)
+            for slot in stage_map[ancestor].get("target_slots", []) if slot in slot_map}
+        for slot in stage.get("target_slots", []):
+            member = slot_map.get(slot, {})
+            role = role_map.get((member.get("role_id"), member.get("role_version")), {})
+            if not role.get("independence", {}).get("first_pass_isolation") or role["id"] in earlier_roles:
+                continue
+            forbidden = set(role["independence"].get("must_not_receive", []))
+            for item in stage.get("required_inputs", []):
+                producer = stage_map.get(producers.get(item), {})
+                producer_roles = {slot_map[s]["role_id"] for s in producer.get("target_slots", [])
+                                  if s in slot_map}
+                if (item in forbidden or (producer_roles & isolated_roles) - {role["id"]}
+                        or ("synthesized_conclusions" in forbidden and producer.get("type") == "synthesis")):
+                    errors.append(f"CFG-010 isolated first pass {role['id']} cannot receive {item} in {stage['id']}")
+
     task = task_bundle.get("task", {})
+    for record in [task, *task_bundle.get("assignments", [])]:
+        for error in validate_core_workspace_references(record):
+            errors.append(f"CFG-001 core record {record.get('id')}: {error}")
     known_roles = {r["id"] for r in roles}
     for assignment in task_bundle.get("assignments", []):
         role_id = assignment.get("role_id")
@@ -243,6 +270,8 @@ def semantic_errors(roles: list[dict], squad: dict, workflow: dict, task_bundle:
             errors.append(f"CFG-002 task assignment has unknown role {role_id}")
         if assignment.get("task_id") != task.get("id"):
             errors.append(f"CFG-001 assignment {assignment.get('id')} references a different task")
+        if assignment.get("workspace_id") != task.get("workspace_id"):
+            errors.append(f"CFG-001 assignment {assignment.get('id')} crosses workspace")
         if assignment.get("role_version") and (role_id, assignment["role_version"]) not in role_map:
             errors.append(f"CFG-002 assignment role version does not resolve: {role_id}")
     assignments = task_bundle.get("assignments", [])
@@ -320,12 +349,14 @@ def main() -> int:
     errors.extend(schema_errors(workflow, load(SCHEMAS / "workflow-v1.schema.json"), workflow_label))
 
     core = load(SCHEMAS / "core-v1.schema.json")
-    task_schema = {
-        "$schema": core["$schema"],
-        "$ref": "#/$defs/Task",
-        "$defs": core["$defs"],
-    }
-    errors.extend(schema_errors(task_bundle["task"], task_schema, "technical-design-review.json#/task"))
+    core_records = [("Task", task_bundle["task"], "task")] + [
+        ("Assignment", record, f"assignments/{index}")
+        for index, record in enumerate(task_bundle.get("assignments", []))]
+    for kind, record, pointer in core_records:
+        record_schema = {"$schema": core["$schema"], "$ref": f"#/$defs/{kind}",
+                         "$defs": core["$defs"]}
+        errors.extend(schema_errors(record, record_schema,
+                                    f"technical-design-review.json#/{pointer}"))
     errors.extend(semantic_errors(roles, squad, workflow, task_bundle))
 
     if errors:

@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import stat
 import tempfile
 import time
 from urllib.parse import urlsplit
@@ -106,10 +107,16 @@ def verify_assets(assets, root: Path) -> None:
     root = Path(root)
     if root.is_symlink():
         raise ValueError("Invalid asset root")
+    if any(asset.status == "verified" for asset in assets):
+        if not root.is_dir() or stat.S_IMODE(root.stat().st_mode) != 0o700:
+            raise ValueError("Stored image directory must have private 0700 permissions")
     for asset in assets:
         if asset.status != "verified":
             continue
         path = root / asset.asset_id
+        if (path.is_symlink() or not path.is_file()
+                or stat.S_IMODE(path.stat().st_mode) != 0o600):
+            raise ValueError("Stored image file must have private 0600 permissions")
         if verify_image(path) != (asset.mime_type, asset.width, asset.height,
                                   asset.size_bytes, asset.sha256):
             raise ValueError("Stored image evidence mismatch")

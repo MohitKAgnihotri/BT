@@ -333,6 +333,25 @@ class ExecutionContractTests(unittest.TestCase):
         self.assertTrue(any("iteration belongs to a different task" in error
                             for error in validate_execution_graph(records)))
 
+    def test_assignment_must_use_its_workflow_run_task(self):
+        run = self.workflow_run()
+        stage = {**self.stage, "role_slot_ids": ["reviewer"]}
+        records = {"task": [self.task, {"identity": identity("task", "task-2")}],
+                   "TaskIterationV2": [self.task_iteration()], "WorkflowRunV2": [run],
+                   "StageRunV2": [stage], "AssignmentV2": [self.assignment]}
+        self.assertEqual([], validate_execution_graph(records))
+        self.assignment["task_ref"] = ref("task", "task-2")
+        self.assertTrue(any("task differs" in e for e in validate_execution_graph(records)))
+
+    def test_internal_execution_references_cannot_cross_owning_workspace(self):
+        for collection, record in (("TaskIterationV2", self.task_iteration()),
+                                   ("StageRunV2", copy.deepcopy(self.stage))):
+            with self.subTest(collection=collection):
+                record["identity"]["workspace_id"] = "ws-b"
+                errors = validate_execution_graph({
+                    "task": [self.task], "workflow_run": [self.run], collection: [record]})
+                self.assertTrue(any("reference crosses workspace" in e for e in errors))
+
     def test_task_iteration_chain_must_be_contiguous(self):
         first = self.task_iteration(iteration=1)
         later = self.task_iteration(iteration=3)
@@ -464,6 +483,20 @@ class ExecutionContractTests(unittest.TestCase):
                  "status": "skipped", "required": False,
                  "skip_policy": "optional_only", "created_at": "2026-12-04T00:00:00Z"}
         self.assertEqual([], validate_record("StageRunV2", stage))
+
+    def test_optional_skipped_stage_cannot_bypass_policy_with_waiver_reference(self):
+        stage = {"identity": identity("stage_run", "s1"),
+                 "workflow_run_ref": ref("workflow_run", "r1"),
+                 "stage_definition_ref": ref("stage_definition", "d1", version="1.0"),
+                 "status": "skipped", "required": False, "skip_policy": "explicit_waiver",
+                 "waiver_ref": ref("stage_skip_waiver", "nonexistent"),
+                 "skip_reason": "Approved", "waived_at": "2026-12-04T00:00:00Z",
+                 "created_at": "2026-12-04T00:00:00Z"}
+        with self.subTest(check="schema"):
+            self.assertTrue(validate_record("StageRunV2", stage))
+        with self.subTest(check="graph"):
+            self.assertTrue(any("optional" in e for e in validate_execution_graph({
+                "StageRunV2": [stage]})))
 
     def test_skipped_stage_requires_explicit_waiver(self):
         stage = {"identity": identity("stage_run", "s1"),

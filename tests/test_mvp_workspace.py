@@ -18,6 +18,18 @@ def make_workspace(**kwargs):
 
 
 class WorkspaceTests(unittest.IsolatedAsyncioTestCase):
+    async def test_snapshot_tracks_active_turns_and_clears_terminal_states(self):
+        workspace = make_workspace()
+        self.addAsyncCleanup(workspace.close)
+        for terminal in ("agent_turn_completed", "agent_turn_failed", "agent_turn_cancelled"):
+            workspace._emit("agent_turn_started", participant="risk-reviewer",
+                            turn="active", thread_id="thread-1", mode="reply")
+            active = workspace.snapshot().get("active_turns", [])
+            self.assertEqual(["active"], [turn["turn"] for turn in active])
+            self.assertEqual("thread-1", active[0]["thread_id"])
+            workspace._emit(terminal, participant="risk-reviewer", turn="active")
+            self.assertEqual([], workspace.snapshot()["active_turns"])
+
     async def test_rich_prompt_serializes_compacted_evidence_within_its_byte_cap(self):
         from tests.test_mvp_rich_document import rich_page
         from bt_mvp.rich_document import normalize_rich_page
@@ -222,6 +234,25 @@ class WorkspaceTests(unittest.IsolatedAsyncioTestCase):
         workspace.resolve_edit(proposal.id, "rejected")
         self.assertEqual("rejected", proposal.edit_status)
         self.assertIsNone(proposal.edit)
+        self.assertIn("edit rejected", render_workspace_report(workspace))
+
+    async def test_crlf_section_prompt_uses_normalized_offsets(self):
+        workspace = Workspace(DemoAgent(delay=0), title="CRLF",
+                              markdown="# First\r\nAlpha\r\n# Second\r\nBeta\r\n", source={})
+        self.addAsyncCleanup(workspace.close)
+        prompt = workspace._agent_prompt(workspace.roles["risk-reviewer"], "initial", None)
+        sections = json.loads(prompt.split("Spec sections (JSON): ", 1)[1].split("\n", 1)[0])
+        self.assertEqual("# Second\nBeta\n", sections[1]["markdown"])
+
+    async def test_crlf_section_suggestion_diff_uses_normalized_offsets(self):
+        workspace = Workspace(DemoAgent(delay=0), title="CRLF",
+                              markdown="# First\r\nAlpha\r\n# Second\r\nBeta\r\n", source={})
+        self.addAsyncCleanup(workspace.close)
+        section = workspace.document.sections[1]
+        proposal = workspace.propose_section("risk-reviewer", section.id, section.digest,
+                                             "# Second\nUpdated\n", "Update")
+        self.assertEqual("# Second\nBeta\n", proposal.suggestion["before"])
+        self.assertIn({"op": "delete", "text": "Beta\n"}, proposal.suggestion["diff"])
 
     async def test_text_only_limits_reach_every_reviewer_synthesis_and_report(self):
         prompts = []
@@ -463,6 +494,25 @@ class PeerCollaborationTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNotNone(reply.suggestion)
         self.assertEqual(first.thread_id, reply.thread_id)
         self.assertEqual(first.id, reply.replies_to)
+
+    async def test_human_directed_section_suggestions_stay_in_request_thread(self):
+        for valid in (True, False):
+            with self.subTest(valid=valid):
+                workspace, backend = self.workspace({})
+                section = next(s for s in workspace.document.sections if s.heading == "Goals")
+                backend.bodies["risk-reviewer"] = [{
+                    "kind": "proposal", "body": "Make the goal measurable.",
+                    "suggestion": {"section_id": section.id,
+                                   "base_digest": section.digest if valid else "stale",
+                                   "replacement": "## Goals\n\nMeasure availability.\n\n"}}]
+                request = workspace.post_human_message(
+                    "Propose a change", section=section.id, recipients=["risk-reviewer"])
+                backend.bodies["risk-reviewer"][0]["replies_to"] = request.id
+                await workspace.wait_idle()
+                reply = workspace.messages[-1]
+                self.assertEqual(request.thread_id, reply.thread_id)
+                self.assertEqual(request.id, reply.replies_to)
+                self.assertEqual(valid, reply.suggestion is not None)
 
     async def test_real_chain_stops_after_three_peer_hops(self):
         workspace, _ = self.workspace({

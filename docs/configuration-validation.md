@@ -38,6 +38,18 @@ JSON Schema validates each document's shape. BT must additionally validate relat
 
 The technical design review bundle should pass all three JSON Schemas, role-reference resolution, exact workflow-reference resolution, workflow target/typed-dependency resolution, acyclic graph and stage input/output consistency, independent first-pass reviewer checks, explicit stage requiredness/skip behavior, exact human-checkpoint artifact/rationale, and mandatory human decision/dissent-preservation checks.
 
+The entrypoint also validates the core Task and **every Assignment** against
+their schema definitions, including required workspace IDs. Core internal
+references must remain within their record's workspace, and an assignment must
+belong to its task's workspace.
+
+CFG-010 applies to each isolated role's first stage without an earlier occurrence
+of that role in its dependency ancestry. Its declared required inputs cannot
+include forbidden inputs, peer isolated-reviewer outputs or forbidden synthesized
+conclusions. Dependency ordering alone does not grant content access. This check
+validates explicit configuration inputs; runtime filtering and authorization must
+still prevent undeclared peer content from entering prompts.
+
 ## Negative test cases
 
 At minimum, add one failing fixture for each class:

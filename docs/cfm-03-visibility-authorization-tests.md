@@ -29,8 +29,10 @@ Tool requests are validated against tool-request-v1, then checked against the au
 - workspace membership, exact scope participation, record audience and target ACL are independent conjunctive checks;
 - cross-workspace and unbound-agent access is denied before the source reader is called;
 - ACL revocation between retrieval and delivery drops the content;
+- a final manifest-wide recheck removes an earlier reference revoked during a later retrieval, before returning or persisting the snapshot;
 - immutable snapshot provenance is emitted and schema-validated;
 - first-pass peer review remains hidden from other reviewers and implementers; release does not bypass workspace/target ACL.
+- even after both reviewers submit, neither may read the other's isolated draft; reviewer access requires an explicit matching resource author, while chair access retains the other policy gates.
 
 ### M4-06 tool boundary
 - unknown tools/actions, forged principal references, missing invocation bindings and missing capabilities are denied;
